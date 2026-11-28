@@ -263,6 +263,35 @@ class DeleteSubscriptionSuccess(BaseModel):
     status: Literal["ok"]
     data: DeleteSubscriptionData
 
+# סכמת קלט לשליפת מנויים
+class GetSubscriptionsArgs(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    name: str | None = Field(
+        default=None,
+        min_length=1
+    )
+
+    category: str | None = Field(
+        default=None,
+        min_length=1
+    )
+
+
+# נתוני המנויים שנמצאו
+class GetSubscriptionsData(BaseModel):
+    subscription_count: int
+    subscriptions: list[Subscription]
+
+
+# פלט הצלחה של כלי שליפת המנויים
+class GetSubscriptionsSuccess(BaseModel):
+    status: Literal["ok"]
+    data: GetSubscriptionsData
+
 # אימות מבנה הפלט של כלי הייבוא
 IMPORT_OUTPUT_ADAPTER = TypeAdapter(
     ImportTransactionsSuccess | ErrorOutput
@@ -284,6 +313,11 @@ ALTERNATIVES_OUTPUT_ADAPTER = TypeAdapter(
 # אימות פלט כלי המחיקה
 DELETE_OUTPUT_ADAPTER = TypeAdapter(
     DeleteSubscriptionSuccess | ErrorOutput
+)
+
+# אימות פלט כלי שליפת המנויים
+GET_SUBSCRIPTIONS_OUTPUT_ADAPTER = TypeAdapter(
+    GetSubscriptionsSuccess | ErrorOutput
 )
 
 # חוזה הכלי לייבוא עסקאות
@@ -367,6 +401,24 @@ DELETE_SUBSCRIPTION_CONTRACT = {
     "requires_approval": True
 }
 
+# חוזה כלי שליפת המנויים
+GET_SUBSCRIPTIONS_CONTRACT = {
+    "name": "get_subscriptions",
+
+    "description": (
+        "Retrieve stored subscriptions belonging to "
+        "the current user. Supports optional filtering "
+        "by subscription name and category. "
+        "Does not modify stored data."
+    ),
+
+    "input_schema": GetSubscriptionsArgs.model_json_schema(),
+
+    "output_schema": GET_SUBSCRIPTIONS_OUTPUT_ADAPTER.json_schema(),
+
+    "requires_approval": False
+}
+
 # החזרת תוצאה תקינה
 def ok(data):
     return {
@@ -392,7 +444,8 @@ ALLOWED_TOOLS = {
     "manage_subscriptions",
     "calculate_expenses",
     "search_alternatives",
-    "delete_subscription"
+    "delete_subscription",
+    "get_subscriptions"
 }
 
 
@@ -402,7 +455,8 @@ INPUT_SCHEMAS = {
     "manage_subscriptions": ManageSubscriptionsArgs,
     "calculate_expenses": CalculateExpensesArgs,
     "search_alternatives": SearchAlternativesArgs,
-    "delete_subscription": DeleteSubscriptionArgs
+    "delete_subscription": DeleteSubscriptionArgs,
+    "get_subscriptions": GetSubscriptionsArgs
 }
 
 # קובצי העסקאות המורשים
@@ -903,6 +957,73 @@ def validate_delete_output(result):
             "invalid_output",
             "Invalid tool output"
         )
+# שליפת מנויים וסינון לפי פרטי החיפוש
+def get_subscriptions(args, user_id):
+
+    subscriptions = database.list_subscriptions(user_id)
+
+    matches = []
+
+    for subscription in subscriptions:
+
+        if args.name is not None:
+            if args.name.casefold() not in subscription["name"].casefold():
+                continue
+
+        if args.category is not None:
+            if args.category.casefold() != subscription["category"].casefold():
+                continue
+
+        subscription["monthly_price"] /= 100
+
+        matches.append(subscription)
+
+    return ok({
+        "subscription_count": len(matches),
+        "subscriptions": matches
+    })
+
+# הפעלת כלי שליפת המנויים וטיפול בשגיאות
+def execute_get_subscriptions(args, user_id):
+    try:
+        return get_subscriptions(args, user_id)
+
+    except sqlite3.OperationalError as error:
+        if "locked" in str(error).lower():
+            return err(
+                "database_locked",
+                "Database is temporarily locked",
+                retryable=True
+            )
+
+        return err(
+            "database_error",
+            "Database operation failed"
+        )
+
+    except sqlite3.DatabaseError:
+        return err(
+            "database_error",
+            "Unable to access database"
+        )
+
+
+# אימות פלט כלי שליפת המנויים
+def validate_get_subscriptions_output(result):
+    try:
+        validated = GET_SUBSCRIPTIONS_OUTPUT_ADAPTER.validate_python(
+            result
+        )
+
+        return validated.model_dump(mode="json")
+
+    except ValidationError:
+        return err(
+            "invalid_output",
+            "Invalid tool output"
+        )
+
+    
         
 # מנגנון הפעלת הכלים
 def run_tool(
@@ -919,16 +1040,20 @@ def run_tool(
         return err(error[0], error[1])
 
     # כלים שדורשים זיהוי משתמש ושיחה
-    if name in {"manage_subscriptions", "calculate_expenses",  "delete_subscription"}:
+    if name in {
+        "manage_subscriptions",
+        "calculate_expenses",
+        "delete_subscription",
+        "get_subscriptions"
+    }:
         if not user_id or not thread_id:
             return err(
                 "permission_denied",
                 "User and thread identity are required"
             )
 
-    # הפעלת כלי כתיבה ללא ניסיונות חוזרים
+    # הפעלת כלי ניהול המנויים
     if name == "manage_subscriptions":
-
         result = execute_manage(
             args,
             user_id,
@@ -937,9 +1062,9 @@ def run_tool(
         )
 
         return validate_manage_output(result)
-        # הפעלת כלי המחיקה
-    if name == "delete_subscription":
 
+    # הפעלת כלי המחיקה
+    if name == "delete_subscription":
         result = execute_delete(
             args,
             user_id,
@@ -953,19 +1078,20 @@ def run_tool(
     for attempt in range(retries + 1):
 
         if name == "import_transactions":
-
             result = execute_import(args.file_path)
             result = validate_import_output(result)
 
         elif name == "calculate_expenses":
-
             result = execute_expenses(args, user_id)
             result = validate_expenses_output(result)
-            
-        elif name == "search_alternatives":
 
+        elif name == "search_alternatives":
             result = execute_alternatives(args)
             result = validate_alternatives_output(result)
+
+        elif name == "get_subscriptions":
+            result = execute_get_subscriptions(args, user_id)
+            result = validate_get_subscriptions_output(result)
 
         else:
             return err(
@@ -983,8 +1109,8 @@ def run_tool(
         jitter = random.uniform(0, 0.2)
 
         time.sleep(delay + jitter)
-
         
+                
 # המרת מחיר משקלים לאגורות
 def price_to_agorot(price):
     if price is None:

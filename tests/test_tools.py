@@ -924,3 +924,193 @@ def test_delete_transient_error(manage_db):
         "U001", subscription_id
     ) is not None
 
+# בדיקת שליפת כל המנויים של המשתמש
+def test_get_subscriptions_all(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    result = run_tool(
+        "get_subscriptions",
+        {},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 2
+
+    subscriptions = result["data"]["subscriptions"]
+
+    assert subscriptions[0]["name"] == "Netflix"
+    assert subscriptions[0]["monthly_price"] == 69.90
+
+# בדיקת חיפוש חלקי לפי שם מנוי
+def test_get_subscriptions_by_name(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    result = run_tool(
+        "get_subscriptions",
+        {"name": "net"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 1
+
+    assert result["data"]["subscriptions"][0]["name"] == "Netflix"
+
+
+# בדיקת סינון לפי קטגוריה
+def test_get_subscriptions_by_category(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Disney+", "Streaming", 4990
+    )
+
+    database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    result = run_tool(
+        "get_subscriptions",
+        {"category": "streaming"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 2
+
+    assert all(
+        item["category"] == "Streaming"
+        for item in result["data"]["subscriptions"]
+    )
+
+# בדיקת שילוב של שם וקטגוריה
+def test_get_subscriptions_combined_filters(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Disney+", "Streaming", 4990
+    )
+
+    result = run_tool(
+        "get_subscriptions",
+        {
+            "name": "Netflix",
+            "category": "Streaming"
+        },
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 1
+
+    assert result["data"]["subscriptions"][0]["name"] == "Netflix"
+
+
+# בדיקה כאשר לא נמצאו מנויים מתאימים
+def test_get_subscriptions_empty(manage_db):
+
+    result = run_tool(
+        "get_subscriptions",
+        {"name": "Netflix"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 0
+    assert result["data"]["subscriptions"] == []
+
+# מניעת חשיפת מנויים של משתמש אחר
+def test_get_subscriptions_user_isolation(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U002", "Spotify", "Music", 2190
+    )
+
+    result = run_tool(
+        "get_subscriptions",
+        {},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 1
+
+    assert result["data"]["subscriptions"][0]["name"] == "Netflix"
+
+# בדיקת ניסיון להעביר מזהה משתמש כחלק מהקלט
+def test_get_subscriptions_invalid_input(manage_db):
+
+    result = run_tool(
+        "get_subscriptions",
+        {"user_id": "U002"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+
+# מניעת שליפת מידע ללא זיהוי המשתמש
+def test_get_subscriptions_missing_identity(manage_db):
+
+    result = run_tool(
+        "get_subscriptions",
+        {}
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "permission_denied"
+
+# בדיקת התאוששות מתקלה זמנית במסד הנתונים
+def test_get_subscriptions_transient(manage_db):
+
+    with patch("src.database.list_subscriptions") as mock_list:
+
+        mock_list.side_effect = [
+            sqlite3.OperationalError("database is locked"),
+            []
+        ]
+
+        result = run_tool(
+            "get_subscriptions",
+            {},
+            user_id="U001",
+            thread_id="T001"
+        )
+
+        assert mock_list.call_count == 2
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscriptions"] == []
+
