@@ -541,3 +541,174 @@ def test_expenses_transient_error(manage_db):
     assert result["status"] == "ok"
     assert result["data"]["monthly_total"] == 0
 
+
+# בדיקת חיפוש חלופות ומיון לפי מחיר
+def test_search_alternatives_valid():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Fitness",
+            "current_price": 250
+        }
+    )
+
+    assert result["status"] == "ok"
+
+    alternatives = result["data"]["alternatives"]
+
+    assert len(alternatives) == 3
+
+    prices = [
+        item["monthly_price"] for item in alternatives
+    ]
+
+    assert prices == [150, 180, 200]
+
+    assert all(
+        item["category"] == "Fitness"
+        for item in alternatives
+    )
+
+# בדיקה שמוחזרות רק חלופות זולות יותר
+def test_search_alternatives_price_filter():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Fitness",
+            "current_price": 180
+        }
+    )
+
+    assert result["status"] == "ok"
+
+    alternatives = result["data"]["alternatives"]
+
+    assert len(alternatives) == 1
+    assert alternatives[0]["name"] == "Active Gym"
+    assert alternatives[0]["monthly_price"] == 150
+
+
+# בדיקה שלא נמצאו חלופות מתאימות
+def test_search_alternatives_empty():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Fitness",
+            "current_price": 100
+        }
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["alternatives"] == []
+
+#קלט לא תקין 
+# בדיקת מחיר נוכחי שלילי
+def test_search_alternatives_invalid_input():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Fitness",
+            "current_price": -100
+        }
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+
+# בדיקת התאוששות מתקלה זמנית
+def test_search_alternatives_transient():
+
+    with patch("src.tools.load_alternatives") as mock_load:
+
+        mock_load.side_effect = [
+            TimeoutError("Temporary failure"),
+            []
+        ]
+
+        result = run_tool(
+            "search_alternatives",
+            {
+                "category": "Fitness",
+                "current_price": 250
+            }
+        )
+
+        assert mock_load.call_count == 2
+
+    assert result["status"] == "ok"
+    assert result["data"]["alternatives"] == []
+
+# בדיקת קטלוג עם תוכן לא תקין
+def test_search_alternatives_invalid_catalog(
+    tmp_path, monkeypatch
+):
+
+    catalog_path = tmp_path / "alternatives.json"
+
+    catalog_path.write_text(
+        "Invalid JSON",
+        encoding="utf-8"
+    )
+
+    monkeypatch.setattr(
+        "src.tools.ALTERNATIVES_PATH",
+        catalog_path
+    )
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Fitness",
+            "current_price": 250
+        }
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_catalog"
+    assert result["error"]["retryable"] is False
+
+# בדיקה שהחלופות כוללות מקור ומסומנות כסינתטיות
+def test_search_alternatives_source():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "Streaming",
+            "current_price": 69.90
+        }
+    )
+
+    assert result["status"] == "ok"
+
+    alternatives = result["data"]["alternatives"]
+
+    assert len(alternatives) == 2
+
+    for alternative in alternatives:
+
+        assert alternative["source"] == "Internal demo catalog"
+        assert alternative["is_synthetic"] is True
+
+
+# בדיקת תמיכה בחלופות חינמיות
+def test_search_alternatives_free():
+
+    result = run_tool(
+        "search_alternatives",
+        {
+            "category": "music",
+            "current_price": 21.90
+        }
+    )
+
+    assert result["status"] == "ok"
+
+    alternatives = result["data"]["alternatives"]
+
+    assert len(alternatives) == 2
+    assert alternatives[0]["name"] == "Music Free"
+    assert alternatives[0]["monthly_price"] == 0

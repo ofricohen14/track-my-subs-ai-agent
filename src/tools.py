@@ -9,6 +9,7 @@ from decimal import Decimal, ROUND_HALF_UP,InvalidOperation
 from src import database
 from src.state import consume_approval
 import sqlite3
+import json
 
 # מגבלות ביצוע
 MAX_RETRIES = 2
@@ -197,6 +198,51 @@ class CalculateExpensesSuccess(BaseModel):
     status: Literal["ok"]
     data: ExpensesSummaryData | ExpensesSavingsData
 
+# סכמת קלט לחיפוש חלופות
+class SearchAlternativesArgs(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    category: str = Field(min_length=1)
+
+    current_price: float = Field(
+        gt=0,
+        allow_inf_nan=False
+    )
+
+
+# מבנה חלופה בקטלוג
+class Alternative(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    alternative_id: int = Field(gt=0)
+    name: str = Field(min_length=1)
+    category: str = Field(min_length=1)
+    monthly_price: float = Field(
+        ge=0,
+        allow_inf_nan=False
+    )
+    description: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    is_synthetic: bool
+
+
+# נתוני תוצאות החיפוש
+class SearchAlternativesData(BaseModel):
+    category: str
+    current_price: float
+    alternatives: list[Alternative]
+
+
+# פלט הצלחה של כלי חיפוש החלופות
+class SearchAlternativesSuccess(BaseModel):
+    status: Literal["ok"]
+    data: SearchAlternativesData
 
 # אימות מבנה הפלט של כלי הייבוא
 IMPORT_OUTPUT_ADAPTER = TypeAdapter(
@@ -209,6 +255,11 @@ MANAGE_OUTPUT_ADAPTER = TypeAdapter(
 # אימות פלט כלי חישוב ההוצאות
 EXPENSES_OUTPUT_ADAPTER = TypeAdapter(
     CalculateExpensesSuccess | ErrorOutput
+)
+
+# אימות פלט כלי חיפוש החלופות
+ALTERNATIVES_OUTPUT_ADAPTER = TypeAdapter(
+    SearchAlternativesSuccess | ErrorOutput
 )
 
 # חוזה הכלי לייבוא עסקאות
@@ -256,6 +307,24 @@ CALCULATE_EXPENSES_CONTRACT = {
     "requires_approval": False
 }
 
+# חוזה כלי חיפוש החלופות
+SEARCH_ALTERNATIVES_CONTRACT = {
+    "name": "search_alternatives",
+
+    "description": (
+        "Search the internal demo catalog for cheaper "
+        "subscription alternatives in the same category. "
+        "Prices are synthetic and not verified market prices. "
+        "Does not modify subscriptions."
+    ),
+
+    "input_schema": SearchAlternativesArgs.model_json_schema(),
+
+    "output_schema": ALTERNATIVES_OUTPUT_ADAPTER.json_schema(),
+
+    "requires_approval": False
+}
+
 # החזרת תוצאה תקינה
 def ok(data):
     return {
@@ -279,7 +348,8 @@ def err(kind, msg, retryable=False):
 ALLOWED_TOOLS = {
     "import_transactions",
     "manage_subscriptions",
-    "calculate_expenses"
+    "calculate_expenses",
+    "search_alternatives"
 }
 
 
@@ -287,15 +357,19 @@ ALLOWED_TOOLS = {
 INPUT_SCHEMAS = {
     "import_transactions": ImportTransactionsArgs,
     "manage_subscriptions": ManageSubscriptionsArgs,
-    "calculate_expenses": CalculateExpensesArgs
+    "calculate_expenses": CalculateExpensesArgs,
+    "search_alternatives": SearchAlternativesArgs
 }
 
 # קובצי העסקאות המורשים
 DATA_DIR = Path(__file__).resolve().parent.parent / "data" #	הנתיב לתיקיית הנתונים
 
+ALTERNATIVES_PATH = DATA_DIR / "alternatives.json"
+
 ALLOWED_FILES = {
     DATA_DIR / "transactions.csv",
     DATA_DIR / "transactions_injection.csv"
+    
 }
 
 
@@ -590,6 +664,108 @@ def validate_expenses_output(result):
             "invalid_output",
             "Invalid tool output"
         )
+
+# טעינת קטלוג החלופות ואימות הנתונים
+def load_alternatives():
+    with open(ALTERNATIVES_PATH, "r", encoding="utf-8") as file:
+        raw_data = json.load(file)
+
+    adapter = TypeAdapter(list[Alternative])
+
+    alternatives = adapter.validate_python(raw_data)
+
+    return alternatives
+
+# חיפוש חלופות זולות באותה קטגוריה
+def search_alternatives(args):
+
+    alternatives = load_alternatives()
+
+    current_price = price_to_agorot(args.current_price)
+
+    matches = []
+
+    for alternative in alternatives:
+
+        same_category = (
+            alternative.category.casefold()
+            == args.category.casefold()
+        )
+
+        cheaper_price = (
+            price_to_agorot(alternative.monthly_price)
+            < current_price
+        )
+
+        if same_category and cheaper_price:
+            matches.append(alternative)
+
+    # מיון החלופות מהזולה ליקרה
+    matches.sort(key=lambda item: item.monthly_price)
+
+    return ok({
+        "category": args.category,
+        "current_price": args.current_price,
+        "alternatives": [
+            item.model_dump(mode="json")
+            for item in matches
+        ]
+    })
+# הפעלת כלי חיפוש החלופות וטיפול בשגיאות
+def execute_alternatives(args):
+    try:
+        return search_alternatives(args)
+
+    except FileNotFoundError:
+        return err(
+            "file_not_found",
+            "Alternatives catalog not found"
+        )
+
+    except (json.JSONDecodeError, ValidationError, UnicodeError):
+        return err(
+            "invalid_catalog",
+            "Invalid alternatives catalog"
+        )
+
+    except PermissionError:
+        return err(
+            "permission_denied",
+            "Cannot access alternatives catalog"
+        )
+
+    except (InvalidOperation, OverflowError):
+        return err(
+            "invalid_input",
+            "Invalid price value"
+        )
+
+    except TimeoutError:
+        return err(
+            "timeout",
+            "Catalog reading timed out",
+            retryable=True
+        )
+
+    except OSError:
+        return err(
+            "file_error",
+            "Unable to read alternatives catalog"
+        )
+
+
+# אימות הפלט של כלי חיפוש החלופות
+def validate_alternatives_output(result):
+    try:
+        validated = ALTERNATIVES_OUTPUT_ADAPTER.validate_python(result)
+
+        return validated.model_dump(mode="json")
+
+    except ValidationError:
+        return err(
+            "invalid_output",
+            "Invalid tool output"
+        )
         
 # מנגנון הפעלת הכלים
 def run_tool(
@@ -637,6 +813,11 @@ def run_tool(
 
             result = execute_expenses(args, user_id)
             result = validate_expenses_output(result)
+            
+        elif name == "search_alternatives":
+
+            result = execute_alternatives(args)
+            result = validate_alternatives_output(result)
 
         else:
             return err(

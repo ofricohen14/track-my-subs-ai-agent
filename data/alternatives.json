@@ -1,0 +1,110 @@
+[
+    {
+        "alternative_id": 1,
+        "name": "Stream Basic",
+        "category": "Streaming",
+        "monthly_price": 29.90,
+        "description": "Basic streaming subscription",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 2,
+        "name": "Stream Plus",
+        "category": "Streaming",
+        "monthly_price": 49.90,
+        "description": "Extended streaming subscription",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 3,
+        "name": "Music Basic",
+        "category": "Music",
+        "monthly_price": 14.90,
+        "description": "Basic music streaming service",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 4,
+        "name": "Music Free",
+        "category": "Music",
+        "monthly_price": 0,
+        "description": "Music streaming with advertisements",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 5,
+        "name": "Fitness Basic",
+        "category": "Fitness",
+        "monthly_price": 180,
+        "description": "Basic gym membership",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 6,
+        "name": "Active Gym",
+        "category": "Fitness",
+        "monthly_price": 150,
+        "description": "Standard gym membership",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 7,
+        "name": "Sport Club",
+        "category": "Fitness",
+        "monthly_price": 200,
+        "description": "Gym membership with group classes",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 8,
+        "name": "Cloud Basic",
+        "category": "Cloud Storage",
+        "monthly_price": 5.90,
+        "description": "Basic cloud storage plan",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 9,
+        "name": "Cloud Plus",
+        "category": "Cloud Storage",
+        "monthly_price": 8.90,
+        "description": "Extended cloud storage plan",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 10,
+        "name": "Office Basic",
+        "category": "Productivity",
+        "monthly_price": 19.90,
+        "description": "Basic office and productivity tools",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 11,
+        "name": "Design Basic",
+        "category": "Design",
+        "monthly_price": 19.90,
+        "description": "Basic graphic design tools",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    },
+    {
+        "alternative_id": 12,
+        "name": "Design Plus",
+        "category": "Design",
+        "monthly_price": 39.90,
+        "description": "Extended graphic design tools",
+        "source": "Internal demo catalog",
+        "is_synthetic": true
+    }
+]
