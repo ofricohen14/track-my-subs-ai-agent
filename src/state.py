@@ -102,6 +102,8 @@ class PendingAction(BaseModel):
 
     description: str = Field(min_length=1)
 
+    candidate_index: int | None = Field(default=None, ge=0)
+
 # מנוי שזוהה ועדיין לא אושר לשמירה
 class PendingCandidate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -221,7 +223,10 @@ TRANSITIONS = {
     (S.DONE, E.USER_MESSAGE): S.CLASSIFY,
     (S.FAILED, E.USER_MESSAGE): S.CLASSIFY,
     (S.STOPPED_BUDGET, E.USER_MESSAGE): S.CLASSIFY,
-    (S.STOPPED_LOOP, E.USER_MESSAGE): S.CLASSIFY
+    (S.STOPPED_LOOP, E.USER_MESSAGE): S.CLASSIFY,
+
+    (S.EXECUTE, E.SLOTS_MISSING): S.ASK_USER,
+    (S.RESPOND, E.SLOTS_MISSING): S.ASK_USER,
 }
 
 # עדכון מצב הסוכן בהתאם לאירוע
@@ -259,6 +264,15 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
         E.SLOTS_MISSING
     }:
 
+        # הסרת מועמד שהמשתמש בחר לדחות
+        discard_index = event.data.get("discard_candidate_index")
+
+        if discard_index is not None:
+            if not 0 <= discard_index < len(new_state.pending_candidates):
+                raise ValueError("Invalid candidate index")
+
+            new_state.pending_candidates.pop(discard_index)
+
         new_state.messages.append(
             Message(
                 role="assistant",
@@ -266,7 +280,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
             )
         )
 
-        # קבלת תשובה מהמשתמש
+    # קבלת תשובה מהמשתמש
     elif event.type == E.USER_REPLIED:
 
         new_state.step = 0
@@ -311,14 +325,20 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
                 for candidate in candidates
             ]
 
-        # ניקוי פעולה ממתינה לאחר ביצועה
+        # הסרת מועמד רק לאחר שמירה מוצלחת
+        pending = new_state.pending_action
+
         if (
-            new_state.pending_action is not None
-            and new_state.pending_action.tool_name
-            == observation.tool_name
-            and new_state.pending_action.arguments
-            == observation.arguments
+            pending is not None
+            and pending.tool_name == observation.tool_name
+            and pending.arguments == observation.arguments
         ):
+            if (
+                observation.result["status"] == "ok"
+                and pending.candidate_index is not None
+            ):
+                new_state.pending_candidates.pop(pending.candidate_index)
+
             new_state.pending_action = None
 
     # בקשת אישור מהמשתמש
@@ -327,7 +347,8 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
         new_state.pending_action = PendingAction(
             tool_name=event.data["tool_name"],
             arguments=event.data["arguments"],
-            description=event.data["description"]
+            description=event.data["description"],
+            candidate_index=event.data.get("candidate_index")
         )
 
         new_state.messages.append(
@@ -337,7 +358,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
             )
         )
 
-        # המשתמש אישר את הפעולה
+    # המשתמש אישר את הפעולה
     elif event.type == E.APPROVED:
 
         if new_state.pending_action is None:
@@ -354,6 +375,11 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
 
     # המשתמש דחה את הפעולה
     elif event.type == E.REJECTED:
+
+        pending = new_state.pending_action
+
+        if pending is not None and pending.candidate_index is not None:
+            new_state.pending_candidates.pop(pending.candidate_index)
 
         new_state.pending_action = None
 
@@ -375,6 +401,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
         )
 
         new_state.pending_action = None
+        new_state.pending_candidates = []
 
     # מעבר למצב הבא
     new_state.status = TRANSITIONS[transition]
