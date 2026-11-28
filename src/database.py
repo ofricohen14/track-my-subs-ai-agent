@@ -112,3 +112,23 @@ def update_subscription(
 
     finally:
         connection.close()
+
+
+# שליפת כל המנויים של משתמש
+def list_subscriptions(user_id):
+    connection = get_connection()
+
+    try:
+        cursor = connection.execute("""
+            SELECT subscription_id, name, category, monthly_price
+            FROM subscriptions
+            WHERE user_id = ?
+            ORDER BY subscription_id
+        """, (user_id,))
+
+        rows = cursor.fetchall()
+
+        return [dict(row) for row in rows]
+
+    finally:
+        connection.close()
