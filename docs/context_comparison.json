@@ -1,0 +1,28 @@
+[
+    {
+        "mode": "full",
+        "model": "mock",
+        "message_count": 9,
+        "character_count": 722,
+        "answer": {
+            "netflix_price": "69.90 NIS",
+            "streaming_preference": "No ads"
+        },
+        "correct": true,
+        "missing_information": []
+    },
+    {
+        "mode": "compact",
+        "model": "mock",
+        "message_count": 4,
+        "character_count": 434,
+        "answer": {
+            "netflix_price": "Unknown",
+            "streaming_preference": "No ads"
+        },
+        "correct": false,
+        "missing_information": [
+            "netflix_price"
+        ]
+    }
+]
