@@ -230,6 +230,64 @@ TRANSITIONS = {
     (S.RESPOND, E.SLOTS_MISSING): S.ASK_USER,
 }
 
+# הוספת הודעה להיסטוריית השיחה
+def add_message(state: AgentState, role, content):
+    state.messages.append(Message(role=role, content=content))
+
+
+# עדכון תוצאות הכלים והמועמדים לאחר הפעלה
+def record_observation(state: AgentState, event: Event):
+    if state.step >= state.max_steps:
+        raise ValueError("Step limit reached")
+
+    state.step += 1
+
+    observation = Observation(
+        step=state.step,
+        tool_name=event.data["tool_name"],
+        arguments=event.data["arguments"],
+        result=event.data["result"]
+    )
+
+    state.observations.append(observation)
+
+    # הצגת הודעה למשתמש במקרה של כשל
+    if event.type == E.STEP_FAILED:
+        add_message(
+            state, "assistant",
+            "Unable to complete the request. " + observation.result["error"]["message"]
+        )
+
+    # שמירת מועמדים שזוהו בקובץ העסקאות
+    if (
+        observation.tool_name == "import_transactions"
+        and observation.result["status"] == "ok"
+    ):
+
+        candidates = observation.result["data"]["candidates"]
+
+        state.pending_candidates = [
+            PendingCandidate(**candidate)
+            for candidate in candidates
+        ]
+
+    # הסרת מועמד רק לאחר שמירה מוצלחת
+    pending = state.pending_action
+
+    if (
+        pending is not None
+        and pending.tool_name == observation.tool_name
+        and pending.arguments == observation.arguments
+    ):
+        if (
+            observation.result["status"] == "ok"
+            and pending.candidate_index is not None
+        ):
+            state.pending_candidates.pop(pending.candidate_index)
+
+        state.pending_action = None
+
+
 # עדכון מצב הסוכן בהתאם לאירוע
 def apply_event(state: AgentState, event: Event) -> AgentState:
 
@@ -252,12 +310,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
         new_state.pending_action = None
         new_state.pending_candidates = []
 
-        new_state.messages.append(
-            Message(
-                role="user",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "user", event.data["content"])
 
     # בקשת הבהרה מהמשתמש
     elif event.type in {
@@ -274,85 +327,18 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
 
             new_state.pending_candidates.pop(discard_index)
 
-        new_state.messages.append(
-            Message(
-                role="assistant",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "assistant", event.data["content"])
 
     # קבלת תשובה מהמשתמש
     elif event.type == E.USER_REPLIED:
 
         new_state.step = 0
 
-        new_state.messages.append(
-            Message(
-                role="user",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "user", event.data["content"])
 
     # תיעוד תוצאה של הפעלת כלי
-    elif event.type in {
-        E.STEP_OK,
-        E.STEP_FAILED
-    }:
-
-        if new_state.step >= new_state.max_steps:
-            raise ValueError("Step limit reached")
-
-        new_state.step += 1
-
-        observation = Observation(
-            step=new_state.step,
-            tool_name=event.data["tool_name"],
-            arguments=event.data["arguments"],
-            result=event.data["result"]
-        )
-
-        new_state.observations.append(observation)
-
-        # הצגת הודעה למשתמש במקרה של כשל
-        if event.type == E.STEP_FAILED:
-            new_state.messages.append(
-                Message(
-                    role="assistant",
-                    content=(
-                        "Unable to complete the request. "
-                        + observation.result["error"]["message"]
-                    )
-                )
-            )
-
-        # שמירת מועמדים שזוהו בקובץ העסקאות
-        if (
-            observation.tool_name == "import_transactions"
-            and observation.result["status"] == "ok"
-        ):
-
-            candidates = observation.result["data"]["candidates"]
-
-            new_state.pending_candidates = [
-                PendingCandidate(**candidate)
-                for candidate in candidates
-            ]
-
-        # הסרת מועמד רק לאחר שמירה מוצלחת
-        pending = new_state.pending_action
-
-        if (
-            pending is not None
-            and pending.tool_name == observation.tool_name
-            and pending.arguments == observation.arguments
-        ):
-            if (
-                observation.result["status"] == "ok"
-                and pending.candidate_index is not None
-            ):
-                new_state.pending_candidates.pop(pending.candidate_index)
-
-            new_state.pending_action = None
+    elif event.type in {E.STEP_OK, E.STEP_FAILED}:
+        record_observation(new_state, event)
 
     # בקשת אישור מהמשתמש
     elif event.type == E.NEEDS_APPROVAL:
@@ -364,12 +350,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
             candidate_index=event.data.get("candidate_index")
         )
 
-        new_state.messages.append(
-            Message(
-                role="assistant",
-                content=event.data["description"]
-            )
-        )
+        add_message(new_state, "assistant", event.data["description"])
 
     # המשתמש אישר את הפעולה
     elif event.type == E.APPROVED:
@@ -379,12 +360,7 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
 
         new_state.step = 0
 
-        new_state.messages.append(
-            Message(
-                role="user",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "user", event.data["content"])
 
     # המשתמש דחה את הפעולה
     elif event.type == E.REJECTED:
@@ -396,22 +372,12 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
 
         new_state.pending_action = None
 
-        new_state.messages.append(
-            Message(
-                role="user",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "user", event.data["content"])
 
     # שמירת התשובה הסופית
     elif event.type == E.ANSWER_SENT:
 
-        new_state.messages.append(
-            Message(
-                role="assistant",
-                content=event.data["content"]
-            )
-        )
+        add_message(new_state, "assistant", event.data["content"])
 
         new_state.pending_action = None
         new_state.pending_candidates = []
@@ -539,6 +505,13 @@ def has_step_budget(state: AgentState) -> bool:
     return state.step < state.max_steps
 
 
+# תוצאות הכלים השייכות להרצה הנוכחית בלבד
+def current_run_observations(state: AgentState):
+    if state.step == 0:
+        return []
+    return state.observations[-state.step:]
+
+
 # זיהוי חזרה רצופה על אותה פעולה מוצלחת
 def detect_loop(
     state: AgentState,
@@ -546,19 +519,21 @@ def detect_loop(
     arguments: dict
 ) -> bool:
 
-    current_observations = state.observations[-state.step:] if state.step > 0 else []
+    current_observations = current_run_observations(state)
 
     if len(current_observations) < 3:
         return False
 
     recent = current_observations[-3:]
 
-    return all(
-        observation.tool_name == tool_name
-        and observation.arguments == arguments
-        and observation.result.get("status") == "ok"
-        for observation in recent
-    )
+    for observation in recent:
+        if observation.tool_name != tool_name:
+            return False
+        if observation.arguments != arguments:
+            return False
+        if observation.result.get("status") != "ok":
+            return False
+    return True
 
 # בניית ההקשר שיועבר למודל
 def build_context(
@@ -582,11 +557,7 @@ def build_context(
         messages = state.messages[-last_n:]
 
     # תוצאות הכלים בהרצה הנוכחית
-    observations = (
-        state.observations[-state.step:]
-        if state.step > 0
-        else []
-    )
+    observations = current_run_observations(state)
 
     return {
         "messages": [
