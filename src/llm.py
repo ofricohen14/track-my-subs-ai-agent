@@ -86,7 +86,7 @@ def llm_decide(state: AgentState, mode="full") -> Action:
     # בדיקת הגדרות החיבור
     if not api_key or not model_name:
         return Action(
-            type="final",
+            type="error",
             content="Missing AI service configuration."
         )
 
@@ -133,28 +133,36 @@ def llm_decide(state: AgentState, mode="full") -> Action:
         )
 
         # אימות מבנה התשובה
-        return Action.model_validate_json(response.text)
+        action = Action.model_validate_json(response.text)
+        if action.type == "error":
+            raise ValueError("Unexpected model action type")
+        return action
 
     except errors.ServerError:
         return Action(
-            type="final",
+            type="error",
             content="The AI service is temporarily unavailable. Please try again later."
         )
 
-    except errors.ClientError:
+    except errors.ClientError as error:
+        if error.code == 429:
+            return Action(
+                type="error",
+                content="The AI service is temporarily unavailable. Please try again later."
+            )
         return Action(
-            type="final",
+            type="error",
             content="Unable to access the AI service. Please check the configuration."
         )
 
     except (ValidationError, ValueError, TypeError):
         return Action(
-            type="final",
+            type="error",
             content="The AI service returned an invalid response."
         )
 
     except Exception:
         return Action(
-            type="final",
+            type="error",
             content="An unexpected error occurred while accessing the AI service."
         )

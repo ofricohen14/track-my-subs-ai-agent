@@ -24,7 +24,8 @@ class Action(BaseModel):
     type: Literal[
         "tool",
         "clarify",
-        "final"
+        "final",
+        "error"
     ]
 
     tool_name: str | None = None
@@ -556,6 +557,11 @@ def run(
         state = apply_event(state, Event(type=E.USER_MESSAGE, data={"content": message}))
 
     action = decide(state)
+    # כשל בקבלת החלטה מהמודל
+    if action.type == "error":
+        state = apply_event(state, Event(type=E.MODEL_FAILED, data={"content": action.content}))
+        store.save(state)
+        return state
     # חסר מידע לפני תחילת הביצוע
     if action.type == "clarify":
         state = apply_event(state, Event(type=E.SLOTS_MISSING, data={"content": action.content}))
@@ -567,6 +573,10 @@ def run(
     state = apply_event(state, Event(type=E.PLAN_READY))
     # לולאת קבלת החלטות וביצוע
     for _ in range(state.max_steps + 1):
+        # כשל בקבלת החלטה במהלך ההרצה
+        if action.type == "error":
+            state = apply_event(state, Event(type=E.MODEL_FAILED, data={"content": action.content}))
+            break
         # תשובה סופית
         if action.type == "final":
             state = apply_event(state, Event(type=E.PLAN_DONE))

@@ -2,11 +2,16 @@ from unittest.mock import patch
 from google.genai import errors
 
 from src.llm import llm_decide
-from src.state import AgentState, Message
+from src.state import AgentState, Message, ThreadStore, S
+from src.agent import run
+from src import database
 
 
 # בדיקת התמודדות עם שירות AI שאינו זמין
-def test_llm_server_error(monkeypatch):
+def test_llm_server_error(monkeypatch, tmp_path):
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "llm_test.db")
+    database.init_db()
 
     monkeypatch.setenv("GEMINI_API_KEY", "mock-key")
     monkeypatch.setenv("GEMINI_MODEL", "mock-model")
@@ -39,7 +44,15 @@ def test_llm_server_error(monkeypatch):
         )
 
         result = llm_decide(state)
+        final_state = run(
+            ThreadStore(), "DEMO", "T001",
+            "Find cheaper alternatives to Netflix",
+            decide=llm_decide
+        )
 
     # בדיקה שהסוכן מחזיר הודעה במקום לקרוס
-    assert result.type == "final"
+    assert result.type == "error"
     assert "temporarily unavailable" in result.content
+    assert final_state.status == S.FAILED
+    assert "temporarily unavailable" in final_state.messages[-1].content
+    assert not final_state.observations

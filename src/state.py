@@ -150,6 +150,7 @@ class E(str, Enum):
     PLAN_DONE = "PLAN_DONE"
     STEP_RETRY = "STEP_RETRY"
     STEP_FAILED = "STEP_FAILED"
+    MODEL_FAILED = "MODEL_FAILED"
     NEEDS_APPROVAL = "NEEDS_APPROVAL"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
@@ -201,6 +202,7 @@ TRANSITIONS = {
     (S.CLASSIFY, E.INTENT_UNKNOWN): S.ASK_USER,
     (S.CLASSIFY, E.SLOTS_MISSING): S.ASK_USER,
     (S.CLASSIFY, E.SLOTS_OK): S.PLAN,
+    (S.CLASSIFY, E.MODEL_FAILED): S.FAILED,
 
     (S.ASK_USER, E.USER_REPLIED): S.CLASSIFY,
 
@@ -209,6 +211,7 @@ TRANSITIONS = {
     (S.EXECUTE, E.STEP_OK): S.EXECUTE,
     (S.EXECUTE, E.STEP_RETRY): S.EXECUTE,
     (S.EXECUTE, E.STEP_FAILED): S.FAILED,
+    (S.EXECUTE, E.MODEL_FAILED): S.FAILED,
     (S.EXECUTE, E.PLAN_DONE): S.RESPOND,
 
     (S.EXECUTE, E.NEEDS_APPROVAL): S.AWAIT_APPROVAL,
@@ -373,6 +376,18 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
         new_state.pending_action = None
 
         add_message(new_state, "user", event.data["content"])
+
+    # שמירת הודעה במקרה של כשל במודל או עצירה
+    elif event.type == E.MODEL_FAILED:
+        add_message(new_state, "assistant", event.data["content"])
+        new_state.pending_action = None
+        new_state.pending_candidates = []
+
+    elif event.type == E.BUDGET_EXHAUSTED:
+        add_message(new_state, "assistant", "Step limit reached. Please try a simpler request.")
+
+    elif event.type == E.LOOP_DETECTED:
+        add_message(new_state, "assistant", "Repeated tool calls detected. The request was stopped.")
 
     # שמירת התשובה הסופית
     elif event.type == E.ANSWER_SENT:
