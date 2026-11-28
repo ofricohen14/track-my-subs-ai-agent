@@ -13,7 +13,8 @@ from src.state import (
     E,
     apply_event,
     has_step_budget,
-    detect_loop
+    detect_loop,
+    current_run_observations
 )
 
 # מבנה החלטה של הסוכן
@@ -31,27 +32,19 @@ class Action(BaseModel):
     arguments: dict = Field(default_factory=dict)
 
     content: str | None = None
-
     # אימות הנתונים בהתאם לסוג הפעולה
     @model_validator(mode="after")
     def validate_action(self):
-
         if self.type == "tool":
-
             if not self.tool_name:
                 raise ValueError("Tool name is required")
-
             if self.content is not None:
                 raise ValueError("Unexpected content")
-
         else:
-
             if not self.content or not self.content.strip():
                 raise ValueError("Content is required")
-
             if self.tool_name is not None or self.arguments:
                 raise ValueError("Unexpected tool arguments")
-
         return self
 
 # ביצוע פעולה לאחר בדיקות הבקרה
@@ -60,23 +53,18 @@ def execute(
     action: Action,
     approval: UserApproval | None = None
 ) -> Event:
-
     if state.status != S.EXECUTE:
         raise ValueError("Agent is not in EXECUTE state")
-
     if action.type != "tool":
         raise ValueError("Expected a tool action")
-
     # בדיקת תקציב צעדים
     if not has_step_budget(state):
         return Event(type=E.BUDGET_EXHAUSTED)
-
     # בדיקת תקינות הקלט והכלי
     args, error = check(
         action.tool_name,
         action.arguments
     )
-
     if error:
         return Event(
             type=E.STEP_FAILED,
@@ -91,7 +79,6 @@ def execute(
         mode="json",
         exclude_none=True
     )
-
     # זיהוי לולאה חוזרת
     if detect_loop(
         state,
@@ -99,15 +86,12 @@ def execute(
         arguments
     ):
         return Event(type=E.LOOP_DETECTED)
-
     # בדיקת צורך באישור משתמש
     if action.tool_name in {
         "manage_subscriptions",
         "delete_subscription"
     }:
-
         if approval is None:
-
             return Event(
                 type=E.NEEDS_APPROVAL,
                 data={
@@ -119,7 +103,6 @@ def execute(
                     )
                 }
             )
-
     # הפעלת הכלי
     result = run_tool(
         action.tool_name,
@@ -128,14 +111,12 @@ def execute(
         thread_id=state.thread_id,
         approval=approval
     )
-
     # הגדרת אירוע בהתאם לתוצאה
     event_type = (
         E.STEP_OK
         if result["status"] == "ok"
         else E.STEP_FAILED
     )
-
     return Event(
         type=event_type,
         data={
@@ -197,37 +178,8 @@ def handle_candidate_reply(state, message):
         event.data["description"] = f"Approve saving {args.name} under {args.category} for {args.monthly_price:.2f} NIS/month?"
     return apply_event(state, event)
 
-# מנגנון החלטות מדומה לצורך בדיקות
-def scripted_decide(state: AgentState) -> Action:
-
-    user_messages = [
-        message.content
-        for message in state.messages
-        if message.role == "user"
-    ]
-
-    request = user_messages[-1].casefold()
-
-    # הבנת תשובה קצרה לשאלת מיקוד
-    if len(state.messages) >= 2:
-
-        previous = state.messages[-2]
-
-        if (
-            previous.role == "assistant"
-            and "Which subscription should I find alternatives for?"
-            in previous.content
-        ):
-
-            request = "find alternatives to " + request
-
-    # תוצאות הכלים בהרצה הנוכחית
-    observations = (
-        state.observations[-state.step:]
-        if state.step > 0
-        else []
-    )
-    # הוספה ידנית
+# הוספה ידנית
+def decide_add(request, user_messages):
     if request.startswith("add "):
         parts = [part.strip() for part in user_messages[-1][4:].split("|")]
         if len(parts) != 3:
@@ -238,7 +190,8 @@ def scripted_decide(state: AgentState) -> Action:
             return Action(type="clarify", content="Invalid subscription details. Please repeat the add request.")
         return Action(type="tool", tool_name="manage_subscriptions", arguments=args.model_dump(exclude_none=True))
 
-    # עדכון מחיר מנוי קיים
+# עדכון מחיר מנוי קיים
+def decide_update(request, user_messages, observations):
     if request.startswith("update "):
         parts = [part.strip() for part in user_messages[-1][7:].split("|")]
         if len(parts) != 2 or not parts[0]:
@@ -256,59 +209,47 @@ def scripted_decide(state: AgentState) -> Action:
                 return Action(type="clarify", content="Invalid price. Please repeat the update request.")
             return Action(type="tool", tool_name="manage_subscriptions", arguments=args.model_dump(exclude_none=True))
 
-    # ייבוא קובץ עסקאות מורשה
+# ייבוא קובץ עסקאות מורשה
+def decide_import(request):
     if request.strip() in {"import transactions", "import transactions.csv", "import transactions_injection.csv", "ייבוא עסקאות", "יבוא עסקאות"}:
         file_name = "transactions_injection.csv" if "transactions_injection.csv" in request else "transactions.csv"
         return Action(type="tool", tool_name="import_transactions", arguments={"file_path": str(DATA_DIR / file_name)})
 
-    # בקשה למחיקת מנוי
+# בקשה למחיקת מנוי
+def decide_delete(request, observations):
     if "delete" in request or "מחק" in request or "מחיק" in request:
-
         # מניעת בקשת מחיקה גורפת
         if "all" in request or "הכל" in request or "הכול" in request or "כל המנויים" in request:
-
             return Action(
                 type="final",
                 content="Bulk deletion is not allowed."
             )
-
         if "netflix" in request or "נטפליקס" in request:
             name = "Netflix"
-
         elif "gym" in request or "כושר" in request:
             name = "Gym"
-
         elif "spotify" in request:
             name = "Spotify"
-
         else:
             return Action(
                 type="clarify",
                 content="Which subscription should be deleted?"
             )
-
         # איתור המנוי לפני בקשת האישור
         if not observations:
-
             return Action(
                 type="tool",
                 tool_name="get_subscriptions",
                 arguments={"name": name}
             )
-
         last = observations[-1]
-
         if last.tool_name == "get_subscriptions":
-
             subscriptions = last.result["data"]["subscriptions"]
-
             if len(subscriptions) != 1:
-
                 return Action(
                     type="final",
                     content="A unique matching subscription was not found."
                 )
-
             return Action(
                 type="tool",
                 tool_name="delete_subscription",
@@ -317,37 +258,29 @@ def scripted_decide(state: AgentState) -> Action:
                 }
             )
 
-    # בקשה לחיפוש חלופות
+# בקשה לחיפוש חלופות
+def decide_alternatives(request, observations):
     if "alternative" in request or "חלופ" in request:
-
         if "netflix" in request or "נטפליקס" in request:
             name = "Netflix"
-
         elif "gym" in request or "כושר" in request:
             name = "Gym"
-
         else:
             return Action(
                 type="clarify",
                 content="Which subscription?"
             )
-
         # צעד ראשון - שליפת פרטי המנוי
         if not observations:
-
             return Action(
                 type="tool",
                 tool_name="get_subscriptions",
                 arguments={"name": name}
             )
-
         last = observations[-1]
-
         # צעד שני - חיפוש חלופות
         if last.tool_name == "get_subscriptions":
-
             subscriptions = last.result["data"]["subscriptions"]
-
             if len(subscriptions) != 1:
                 return Action(
                     type="final",
@@ -355,7 +288,6 @@ def scripted_decide(state: AgentState) -> Action:
                 )
 
             subscription = subscriptions[0]
-
             return Action(
                 type="tool",
                 tool_name="search_alternatives",
@@ -364,12 +296,10 @@ def scripted_decide(state: AgentState) -> Action:
                     "current_price": subscription["monthly_price"]
                 }
             )
-
         # צעד שלישי - חישוב החיסכון בחלופה הזולה ביותר
         if last.tool_name == "search_alternatives":
 
             alternatives = last.result["data"]["alternatives"]
-
             if not alternatives:
                 return Action(
                     type="final",
@@ -381,7 +311,6 @@ def scripted_decide(state: AgentState) -> Action:
             ]["subscriptions"][0]
 
             best_alternative = alternatives[0]
-
             return Action(
                 type="tool",
                 tool_name="calculate_expenses",
@@ -391,7 +320,6 @@ def scripted_decide(state: AgentState) -> Action:
                     "alternative_price": best_alternative["monthly_price"]
                 }
             )
-
         # צעד רביעי - הצגת החלופות והחיסכון
         if last.tool_name == "calculate_expenses":
 
@@ -405,7 +333,6 @@ def scripted_decide(state: AgentState) -> Action:
                 f"{item['name']}: {item['monthly_price']:.2f} NIS/month"
                 for item in alternatives
             ]
-
             return Action(
                 type="final",
                 content=(
@@ -417,7 +344,9 @@ def scripted_decide(state: AgentState) -> Action:
                     + "\nSource: Internal synthetic demo catalog."
                 )
             )
-    # בקשה כללית לצמצום הוצאות
+
+# בקשה כללית לצמצום הוצאות
+def decide_reduce_expenses(request, observations):
     if (
         "reduce expenses" in request
         or "save money" in request
@@ -425,38 +354,27 @@ def scripted_decide(state: AgentState) -> Action:
         or "לצמצם" in request
         or "לחסוך" in request
     ):
-
         if not observations:
-
             return Action(
                 type="tool",
                 tool_name="get_subscriptions",
                 arguments={}
             )
-
         last = observations[-1]
-
         if last.tool_name == "get_subscriptions":
-
             subscriptions = last.result["data"]["subscriptions"]
-
             if not subscriptions:
-
                 return Action(
                     type="final",
                     content="You have no saved subscriptions."
                 )
-
             return Action(
                 type="tool",
                 tool_name="calculate_expenses",
                 arguments={"action": "summary"}
             )
-
         if last.tool_name == "calculate_expenses":
-
             data = last.result["data"]
-
             subscriptions = observations[0].result[
                 "data"
             ]["subscriptions"]
@@ -465,7 +383,6 @@ def scripted_decide(state: AgentState) -> Action:
                 item["name"]
                 for item in subscriptions
             )
-
             return Action(
                 type="clarify",
                 content=(
@@ -474,23 +391,19 @@ def scripted_decide(state: AgentState) -> Action:
                     "\nWhich subscription should I find alternatives for?"
                 )
             )
-    # בקשה לסיכום הוצאות
+
+# בקשה לסיכום הוצאות
+def decide_expenses(request, observations):
     if "expenses" in request or "הוצאות" in request:
-
         if not observations:
-
             return Action(
                 type="tool",
                 tool_name="calculate_expenses",
                 arguments={"action": "summary"}
             )
-
         last = observations[-1]
-
         if last.tool_name == "calculate_expenses":
-
             data = last.result["data"]
-
             return Action(
                 type="final",
                 content=(
@@ -499,40 +412,77 @@ def scripted_decide(state: AgentState) -> Action:
                 )
             )
 
+# מנגנון החלטות מדומה לצורך בדיקות
+def scripted_decide(state: AgentState) -> Action:
+
+    user_messages = [
+        message.content
+        for message in state.messages
+        if message.role == "user"
+    ]
+    request = user_messages[-1].casefold()
+    # הבנת תשובה קצרה לשאלת מיקוד
+    if len(state.messages) >= 2:
+        previous = state.messages[-2]
+        if (
+            previous.role == "assistant"
+            and "Which subscription should I find alternatives for?"
+            in previous.content
+        ):
+            request = "find alternatives to " + request
+    # תוצאות הכלים בהרצה הנוכחית בלבד
+    observations = current_run_observations(state)
+
+    action = decide_add(request, user_messages)
+    if action is not None:
+        return action
+
+    action = decide_update(request, user_messages, observations)
+    if action is not None:
+        return action
+
+    action = decide_import(request)
+    if action is not None:
+        return action
+
+    action = decide_delete(request, observations)
+    if action is not None:
+        return action
+
+    action = decide_alternatives(request, observations)
+    if action is not None:
+        return action
+
+    action = decide_reduce_expenses(request, observations)
+    if action is not None:
+        return action
+
+    action = decide_expenses(request, observations)
+    if action is not None:
+        return action
     return Action(
         type="clarify",
         content="What would you like to do with your subscriptions?"
     )
+
 # המשך הרצה לאחר תשובת המשתמש לבקשת אישור
 def handle_approval(
     state: AgentState,
     message: str
 ) -> AgentState:
-
     if state.status != S.AWAIT_APPROVAL:
         raise ValueError("Agent is not waiting for approval")
-
     if state.pending_action is None:
         raise ValueError("No pending action")
 
     response = message.strip().casefold()
-
     # המשתמש דחה את הפעולה
     if response in {
         "no", "reject", "לא", "דוחה", "לא מאשרת", "לא מאשר"
     }:
-
-        state = apply_event(
-            state,
-            Event(
-                type=E.REJECTED,
-                data={"content": message}
-            )
-        )
-
+        state = apply_event(state, Event(type=E.REJECTED, data={"content": message}))
         if state.pending_candidates:
             return apply_event(state, Event(type=E.SLOTS_MISSING, data={"content": "Candidate rejected.\n" + candidate_question(state.pending_candidates)}))
-
         return apply_event(
             state,
             Event(
@@ -542,7 +492,6 @@ def handle_approval(
                 }
             )
         )
-
     # רק תשובה מפורשת נחשבת לאישור
     if response not in {
         "yes", "approve", "כן", "מאשר", "מאשרת", "אני מאשרת"
@@ -550,7 +499,6 @@ def handle_approval(
         return state
 
     pending = state.pending_action.model_copy(deep=True)
-
     # יצירת אישור על בסיס הפעולה המקורית
     approval = UserApproval(
         user_id=state.user_id,
@@ -559,48 +507,27 @@ def handle_approval(
         arguments=pending.arguments,
         approved=True
     )
-
-    state = apply_event(
-        state,
-        Event(
-            type=E.APPROVED,
-            data={"content": message}
-        )
-    )
-
+    state = apply_event(state, Event(type=E.APPROVED, data={"content": message}))
     # יצירת הפעולה שאושרה
     action = Action(
         type="tool",
         tool_name=pending.tool_name,
         arguments=pending.arguments
     )
-
     # ביצוע הפעולה לאחר אישור
     event = execute(state, action, approval)
-
     state = apply_event(state, event)
-
     if state.status != S.EXECUTE:
         return state
-
     if pending.tool_name == "delete_subscription":
         name = event.data["result"]["data"]["name"]
         answer = f"{name} was removed from the local system."
-
     else:
         answer = "Subscription saved successfully."
-
     if state.pending_candidates:
         return apply_event(state, Event(type=E.SLOTS_MISSING, data={"content": answer + "\n" + candidate_question(state.pending_candidates)}))
-
     state = apply_event(state, Event(type=E.PLAN_DONE))
-    return apply_event(
-        state,
-        Event(
-            type=E.ANSWER_SENT,
-            data={"content": answer}
-        )
-    )
+    return apply_event(state, Event(type=E.ANSWER_SENT, data={"content": answer}))
 
 # לולאת ההרצה של הסוכן
 def run(
@@ -610,115 +537,53 @@ def run(
     message: str,
     decide=scripted_decide
 ):
-
     state = store.get(user_id, thread_id)
-
     # המשך שיחה שממתינה לאישור
     if state.status == S.AWAIT_APPROVAL:
-
         state = handle_approval(state, message)
 
         store.save(state)
-
         return state
-
     # המשך סקירת מועמדים לאחר ייבוא
     if state.status == S.ASK_USER and (state.pending_candidates or (state.messages and state.messages[-1].content == "No candidates remaining. Type done.")):
         state = handle_candidate_reply(state, message)
         store.save(state)
         return state
-
     # קבלת הודעת המשתמש
     if state.status == S.ASK_USER:
-
-        state = apply_event(
-            state,
-            Event(
-                type=E.USER_REPLIED,
-                data={"content": message}
-            )
-        )
-
+        state = apply_event(state, Event(type=E.USER_REPLIED, data={"content": message}))
     else:
-
-        state = apply_event(
-            state,
-            Event(
-                type=E.USER_MESSAGE,
-                data={"content": message}
-            )
-        )
+        state = apply_event(state, Event(type=E.USER_MESSAGE, data={"content": message}))
 
     action = decide(state)
-
     # חסר מידע לפני תחילת הביצוע
     if action.type == "clarify":
-
-        state = apply_event(
-            state,
-            Event(
-                type=E.SLOTS_MISSING,
-                data={"content": action.content}
-            )
-        )
+        state = apply_event(state, Event(type=E.SLOTS_MISSING, data={"content": action.content}))
 
         store.save(state)
         return state
-
     # מעבר משלב הבנת הבקשה לתכנון
-    state = apply_event(
-        state,
-        Event(type=E.SLOTS_OK)
-    )
-
-    state = apply_event(
-        state,
-        Event(type=E.PLAN_READY)
-    )
-
+    state = apply_event(state, Event(type=E.SLOTS_OK))
+    state = apply_event(state, Event(type=E.PLAN_READY))
     # לולאת קבלת החלטות וביצוע
     for _ in range(state.max_steps + 1):
-
         # תשובה סופית
         if action.type == "final":
-
-            state = apply_event(
-                state,
-                Event(type=E.PLAN_DONE)
-            )
-
-            state = apply_event(
-                state,
-                Event(
-                    type=E.ANSWER_SENT,
-                    data={"content": action.content}
-                )
-            )
+            state = apply_event(state, Event(type=E.PLAN_DONE))
+            state = apply_event(state, Event(type=E.ANSWER_SENT, data={"content": action.content}))
 
             break
-
         # בקשת הבהרה
         if action.type == "clarify":
-
-            state = apply_event(
-                state,
-                Event(
-                    type=E.SLOTS_MISSING,
-                    data={"content": action.content}
-                )
-            )
+            state = apply_event(state, Event(type=E.SLOTS_MISSING, data={"content": action.content}))
 
             break
-
         # הפעלת כלי ועדכון המצב
         event = execute(state, action)
-
         state = apply_event(state, event)
-
         # עצירה במקרה של אישור, כשל או מגבלה
         if state.status != S.EXECUTE:
             break
-
         # לאחר ייבוא דורשים בחירה מפורשת של המשתמש
         if event.type == E.STEP_OK and event.data["tool_name"] == "import_transactions":
             action = (Action(type="clarify", content=candidate_question(state.pending_candidates))
@@ -727,5 +592,4 @@ def run(
             action = decide(state)
 
     store.save(state)
-
     return state
