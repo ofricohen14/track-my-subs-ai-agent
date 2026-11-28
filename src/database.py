@@ -132,3 +132,20 @@ def list_subscriptions(user_id):
 
     finally:
         connection.close()
+
+# מחיקת מנוי השייך למשתמש
+def delete_subscription(user_id, subscription_id):
+    connection = get_connection()
+
+    try:
+        cursor = connection.execute("""
+            DELETE FROM subscriptions
+            WHERE user_id = ? AND subscription_id = ?
+        """, (user_id, subscription_id))
+
+        connection.commit()
+
+        return cursor.rowcount > 0
+
+    finally:
+        connection.close()

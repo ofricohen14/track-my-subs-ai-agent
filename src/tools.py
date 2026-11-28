@@ -244,6 +244,25 @@ class SearchAlternativesSuccess(BaseModel):
     status: Literal["ok"]
     data: SearchAlternativesData
 
+# סכמת קלט למחיקת מנוי
+class DeleteSubscriptionArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subscription_id: int = Field(gt=0, strict=True)
+
+
+# נתוני המנוי שנמחק
+class DeleteSubscriptionData(BaseModel):
+    subscription_id: int
+    name: str
+    deleted: Literal[True]
+
+
+# פלט הצלחה של כלי המחיקה
+class DeleteSubscriptionSuccess(BaseModel):
+    status: Literal["ok"]
+    data: DeleteSubscriptionData
+
 # אימות מבנה הפלט של כלי הייבוא
 IMPORT_OUTPUT_ADAPTER = TypeAdapter(
     ImportTransactionsSuccess | ErrorOutput
@@ -260,6 +279,11 @@ EXPENSES_OUTPUT_ADAPTER = TypeAdapter(
 # אימות פלט כלי חיפוש החלופות
 ALTERNATIVES_OUTPUT_ADAPTER = TypeAdapter(
     SearchAlternativesSuccess | ErrorOutput
+)
+
+# אימות פלט כלי המחיקה
+DELETE_OUTPUT_ADAPTER = TypeAdapter(
+    DeleteSubscriptionSuccess | ErrorOutput
 )
 
 # חוזה הכלי לייבוא עסקאות
@@ -325,6 +349,24 @@ SEARCH_ALTERNATIVES_CONTRACT = {
     "requires_approval": False
 }
 
+# חוזה כלי מחיקת מנוי
+DELETE_SUBSCRIPTION_CONTRACT = {
+    "name": "delete_subscription",
+
+    "description": (
+        "Delete one stored subscription belonging to "
+        "the current user. Requires explicit user approval. "
+        "Does not cancel the actual subscription "
+        "with the service provider."
+    ),
+
+    "input_schema": DeleteSubscriptionArgs.model_json_schema(),
+
+    "output_schema": DELETE_OUTPUT_ADAPTER.json_schema(),
+
+    "requires_approval": True
+}
+
 # החזרת תוצאה תקינה
 def ok(data):
     return {
@@ -349,7 +391,8 @@ ALLOWED_TOOLS = {
     "import_transactions",
     "manage_subscriptions",
     "calculate_expenses",
-    "search_alternatives"
+    "search_alternatives",
+    "delete_subscription"
 }
 
 
@@ -358,7 +401,8 @@ INPUT_SCHEMAS = {
     "import_transactions": ImportTransactionsArgs,
     "manage_subscriptions": ManageSubscriptionsArgs,
     "calculate_expenses": CalculateExpensesArgs,
-    "search_alternatives": SearchAlternativesArgs
+    "search_alternatives": SearchAlternativesArgs,
+    "delete_subscription": DeleteSubscriptionArgs
 }
 
 # קובצי העסקאות המורשים
@@ -766,6 +810,99 @@ def validate_alternatives_output(result):
             "invalid_output",
             "Invalid tool output"
         )
+# מחיקת מנוי לאחר אישור המשתמש
+def delete_subscription(args, user_id, thread_id, approval):
+
+    # בדיקה ומימוש האישור
+    if not consume_approval(
+        approval,
+        user_id,
+        thread_id,
+        "delete_subscription",
+        args.model_dump()
+    ):
+        return err(
+            "approval_required",
+            "Valid user approval is required"
+        )
+
+    # שליפת פרטי המנוי לפני המחיקה
+    subscription = database.get_subscription(
+        user_id,
+        args.subscription_id
+    )
+
+    if subscription is None:
+        return err(
+            "not_found",
+            "Subscription not found"
+        )
+
+    # מחיקת המנוי
+    deleted = database.delete_subscription(
+        user_id,
+        args.subscription_id
+    )
+
+    if not deleted:
+        return err(
+            "not_found",
+            "Subscription not found"
+        )
+
+    return ok({
+        "subscription_id": args.subscription_id,
+        "name": subscription["name"],
+        "deleted": True
+    })
+# הפעלת כלי המחיקה וטיפול בשגיאות
+def execute_delete(args, user_id, thread_id, approval):
+    try:
+        return delete_subscription(
+            args,
+            user_id,
+            thread_id,
+            approval
+        )
+
+    except sqlite3.OperationalError as error:
+        if "locked" in str(error).lower():
+            return err(
+                "database_locked",
+                "Database is temporarily locked",
+                retryable=False
+            )
+
+        return err(
+            "database_error",
+            "Database operation failed"
+        )
+
+    except OverflowError:
+        return err(
+            "invalid_input",
+            "Invalid subscription ID"
+        )
+
+    except sqlite3.DatabaseError:
+        return err(
+            "database_error",
+            "Unable to access database"
+        )
+
+
+# אימות פלט כלי המחיקה
+def validate_delete_output(result):
+    try:
+        validated = DELETE_OUTPUT_ADAPTER.validate_python(result)
+
+        return validated.model_dump(mode="json")
+
+    except ValidationError:
+        return err(
+            "invalid_output",
+            "Invalid tool output"
+        )
         
 # מנגנון הפעלת הכלים
 def run_tool(
@@ -782,7 +919,7 @@ def run_tool(
         return err(error[0], error[1])
 
     # כלים שדורשים זיהוי משתמש ושיחה
-    if name in {"manage_subscriptions", "calculate_expenses"}:
+    if name in {"manage_subscriptions", "calculate_expenses",  "delete_subscription"}:
         if not user_id or not thread_id:
             return err(
                 "permission_denied",
@@ -800,6 +937,17 @@ def run_tool(
         )
 
         return validate_manage_output(result)
+        # הפעלת כלי המחיקה
+    if name == "delete_subscription":
+
+        result = execute_delete(
+            args,
+            user_id,
+            thread_id,
+            approval
+        )
+
+        return validate_delete_output(result)
 
     # הפעלת כלי קריאה עם אפשרות לניסיון חוזר
     for attempt in range(retries + 1):

@@ -712,3 +712,215 @@ def test_search_alternatives_free():
     assert len(alternatives) == 2
     assert alternatives[0]["name"] == "Music Free"
     assert alternatives[0]["monthly_price"] == 0
+    
+# יצירת אישור למחיקת מנוי
+def create_delete_approval(subscription_id):
+    return UserApproval(
+        user_id="U001",
+        thread_id="T001",
+        tool_name="delete_subscription",
+        arguments={
+            "subscription_id": subscription_id
+        },
+        approved=True
+    )
+
+# בדיקת מחיקה תקינה
+def test_delete_valid(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    approval = create_delete_approval(subscription_id)
+
+    result = run_tool(
+        "delete_subscription",
+        {"subscription_id": subscription_id},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["deleted"] is True
+    assert result["data"]["name"] == "Netflix"
+    assert approval.used is True
+
+    assert database.get_subscription(
+        "U001", subscription_id
+    ) is None
+
+# מניעת מחיקה ללא אישור
+def test_delete_without_approval(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    result = run_tool(
+        "delete_subscription",
+        {"subscription_id": subscription_id},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "approval_required"
+
+    assert database.get_subscription(
+        "U001", subscription_id
+    ) is not None
+
+    #ניסוי למחוק מנוי של משתמש אחר
+    # בדיקת בידוד משתמשים
+def test_delete_other_user(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U002", "Netflix", "Streaming", 6990
+    )
+
+    approval = create_delete_approval(subscription_id)
+
+    result = run_tool(
+        "delete_subscription",
+        {"subscription_id": subscription_id},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "not_found"
+
+    assert database.get_subscription(
+        "U002", subscription_id
+    ) is not None
+
+    # מניעת מחיקת כל המנויים
+def test_delete_bulk_blocked(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    result = run_tool(
+        "delete_subscription",
+        {"delete_all": True},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+
+    assert len(database.list_subscriptions("U001")) == 2
+
+    # בדיקת מזהה מנוי שאינו קיים
+def test_delete_not_found(manage_db):
+
+    approval = create_delete_approval(999)
+
+    result = run_tool(
+        "delete_subscription",
+        {"subscription_id": 999},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "not_found"
+
+    # מניעת מחיקה של מנוי שלא אושר
+def test_delete_changed_arguments(manage_db):
+
+    first_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    second_id = database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    approval = create_delete_approval(first_id)
+
+    result = run_tool(
+        "delete_subscription",
+        {"subscription_id": second_id},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "approval_required"
+
+    assert len(database.list_subscriptions("U001")) == 2
+
+# מניעת שימוש חוזר באישור מחיקה
+def test_delete_reused_approval(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    approval = create_delete_approval(subscription_id)
+
+    first = run_tool(
+        "delete_subscription",
+        {"subscription_id": subscription_id},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    second = run_tool(
+        "delete_subscription",
+        {"subscription_id": subscription_id},
+        user_id="U001",
+        thread_id="T001",
+        approval=approval
+    )
+
+    assert first["status"] == "ok"
+    assert second["status"] == "error"
+    assert second["error"]["type"] == "approval_required"
+
+# בדיקה שאין ניסיון חוזר אוטומטי במחיקה
+def test_delete_transient_error(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    approval = create_delete_approval(subscription_id)
+
+    with patch("src.database.delete_subscription") as mock_delete:
+
+        mock_delete.side_effect = sqlite3.OperationalError(
+            "database is locked"
+        )
+
+        result = run_tool(
+            "delete_subscription",
+            {"subscription_id": subscription_id},
+            user_id="U001",
+            thread_id="T001",
+            approval=approval
+        )
+
+        assert mock_delete.call_count == 1
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "database_locked"
+    assert result["error"]["retryable"] is False
+
+    assert database.get_subscription(
+        "U001", subscription_id
+    ) is not None
+
