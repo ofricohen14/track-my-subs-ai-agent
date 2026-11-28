@@ -5,6 +5,7 @@ from src.state import ThreadStore
 from src.state import NoteStore
 from src import database
 from src.state import has_step_budget, detect_loop, Observation
+from src.state import build_context, context_size, Message
 
 # יצירת אישור לדוגמה עבור הבדיקות
 @pytest.fixture
@@ -543,3 +544,43 @@ def test_detect_loop_previous_run():
         "get_subscriptions",
         {"name": "Netflix"}
     ) is False
+
+# השוואה בין הקשר מלא להקשר מצומצם
+def test_context_comparison():
+
+    state = AgentState(
+        user_id="U001",
+        thread_id="T001",
+        messages=[
+            Message(role="user", content=f"Message {i}")
+            for i in range(10)
+        ]
+    )
+
+    notes = {
+        "preference": "No ads"
+    }
+
+    full = build_context(state, notes, mode="full")
+
+    compact = build_context(
+        state,
+        notes,
+        mode="compact",
+        last_n=4
+    )
+
+    full_size = context_size(full)
+    compact_size = context_size(compact)
+
+    assert full_size["message_count"] == 10
+    assert compact_size["message_count"] == 4
+
+    assert (
+        compact_size["character_count"]
+        < full_size["character_count"]
+    )
+
+    assert compact["user_notes"] == notes
+
+    assert compact["messages"][-1] == full["messages"][-1]
