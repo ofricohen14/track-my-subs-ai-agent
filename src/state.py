@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
 from enum import Enum
 from src import database
+import json
 
 
 # פרטי אישור המשתמש
@@ -312,6 +313,18 @@ def apply_event(state: AgentState, event: Event) -> AgentState:
 
         new_state.observations.append(observation)
 
+        # הצגת הודעה למשתמש במקרה של כשל
+        if event.type == E.STEP_FAILED:
+            new_state.messages.append(
+                Message(
+                    role="assistant",
+                    content=(
+                        "Unable to complete the request. "
+                        + observation.result["error"]["message"]
+                    )
+                )
+            )
+
         # שמירת מועמדים שזוהו בקובץ העסקאות
         if (
             observation.tool_name == "import_transactions"
@@ -546,3 +559,73 @@ def detect_loop(
         and observation.result.get("status") == "ok"
         for observation in recent
     )
+
+# בניית ההקשר שיועבר למודל
+def build_context(
+    state: AgentState,
+    notes: dict,
+    mode: Literal["full", "compact"] = "full",
+    last_n: int = 4
+):
+
+    if mode not in {"full", "compact"}:
+        raise ValueError("Invalid context mode")
+
+    if last_n < 1:
+        raise ValueError("last_n must be positive")
+
+    # בחירת היסטוריית השיחה
+    if mode == "full":
+        messages = state.messages
+
+    else:
+        messages = state.messages[-last_n:]
+
+    # תוצאות הכלים בהרצה הנוכחית
+    observations = (
+        state.observations[-state.step:]
+        if state.step > 0
+        else []
+    )
+
+    return {
+        "messages": [
+            message.model_dump(mode="json")
+            for message in messages
+        ],
+
+        "summary": state.summary,
+
+        "user_notes": notes,
+
+        "observations": [
+            observation.model_dump(mode="json")
+            for observation in observations
+        ],
+
+        "pending_candidates": [
+            candidate.model_dump(mode="json")
+            for candidate in state.pending_candidates
+        ],
+
+        "pending_action": (
+            state.pending_action.model_dump(mode="json")
+            if state.pending_action is not None
+            else None
+        ),
+
+        "remaining_steps": state.max_steps - state.step
+    }
+
+# מדידת גודל ההקשר
+def context_size(context: dict):
+
+    content = json.dumps(
+        context,
+        ensure_ascii=False
+    )
+
+    return {
+        "message_count": len(context["messages"]),
+        "character_count": len(content)
+    }

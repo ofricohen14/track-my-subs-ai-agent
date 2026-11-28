@@ -1,0 +1,94 @@
+{
+    "decision_mode": "mock",
+    "final_status": "DONE",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Find cheaper alternatives to Netflix"
+        },
+        {
+            "role": "assistant",
+            "content": "Cheaper alternatives:\nStream Basic: 29.90 NIS/month\nStream Plus: 49.90 NIS/month\nBest-priced alternative: Stream Basic\nMonthly savings: 40.00 NIS\nEstimated annual savings: 480.00 NIS\nSource: Internal synthetic demo catalog."
+        }
+    ],
+    "steps": [
+        {
+            "step": 1,
+            "tool_name": "get_subscriptions",
+            "arguments": {
+                "name": "Netflix"
+            },
+            "result": {
+                "status": "ok",
+                "data": {
+                    "subscription_count": 1,
+                    "subscriptions": [
+                        {
+                            "subscription_id": 1,
+                            "name": "Netflix",
+                            "category": "Streaming",
+                            "monthly_price": 69.9
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "step": 2,
+            "tool_name": "search_alternatives",
+            "arguments": {
+                "category": "Streaming",
+                "current_price": 69.9
+            },
+            "result": {
+                "status": "ok",
+                "data": {
+                    "category": "Streaming",
+                    "current_price": 69.9,
+                    "alternatives": [
+                        {
+                            "alternative_id": 1,
+                            "name": "Stream Basic",
+                            "category": "Streaming",
+                            "monthly_price": 29.9,
+                            "description": "Basic streaming subscription",
+                            "source": "Internal demo catalog",
+                            "is_synthetic": true
+                        },
+                        {
+                            "alternative_id": 2,
+                            "name": "Stream Plus",
+                            "category": "Streaming",
+                            "monthly_price": 49.9,
+                            "description": "Extended streaming subscription",
+                            "source": "Internal demo catalog",
+                            "is_synthetic": true
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "step": 3,
+            "tool_name": "calculate_expenses",
+            "arguments": {
+                "action": "savings",
+                "subscription_id": 1,
+                "alternative_price": 29.9
+            },
+            "result": {
+                "status": "ok",
+                "data": {
+                    "action": "savings",
+                    "subscription_id": 1,
+                    "name": "Netflix",
+                    "current_price": 69.9,
+                    "alternative_price": 29.9,
+                    "monthly_savings": 40.0,
+                    "annual_savings": 480.0
+                }
+            }
+        }
+    ],
+    "search_attempts": null
+}

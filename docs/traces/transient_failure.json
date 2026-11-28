@@ -1,0 +1,54 @@
+{
+    "decision_mode": "mock",
+    "final_status": "FAILED",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Find cheaper alternatives to Netflix"
+        },
+        {
+            "role": "assistant",
+            "content": "Unable to complete the request. Catalog reading timed out"
+        }
+    ],
+    "steps": [
+        {
+            "step": 1,
+            "tool_name": "get_subscriptions",
+            "arguments": {
+                "name": "Netflix"
+            },
+            "result": {
+                "status": "ok",
+                "data": {
+                    "subscription_count": 1,
+                    "subscriptions": [
+                        {
+                            "subscription_id": 1,
+                            "name": "Netflix",
+                            "category": "Streaming",
+                            "monthly_price": 69.9
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "step": 2,
+            "tool_name": "search_alternatives",
+            "arguments": {
+                "category": "Streaming",
+                "current_price": 69.9
+            },
+            "result": {
+                "status": "error",
+                "error": {
+                    "type": "timeout",
+                    "message": "Catalog reading timed out",
+                    "retryable": true
+                }
+            }
+        }
+    ],
+    "search_attempts": 3
+}
