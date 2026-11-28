@@ -133,6 +133,71 @@ class ManageSubscriptionsSuccess(BaseModel):
     status: Literal["ok"]
     data: ManageSubscriptionsData
 
+# סכמת קלט לחישוב הוצאות וחיסכון
+class CalculateExpensesArgs(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    action: Literal["summary", "savings"]
+
+    subscription_id: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+    alternative_price: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False
+    )
+
+    @model_validator(mode="after")
+    def validate_action(self):
+
+        if self.action == "savings":
+            if (self.subscription_id is None or
+                self.alternative_price is None):
+
+                raise ValueError(
+                    "Subscription ID and alternative price are required"
+                )
+
+        elif self.action == "summary":
+            if (self.subscription_id is not None or
+                self.alternative_price is not None):
+
+                raise ValueError(
+                    "Summary does not require additional details"
+                )
+
+        return self
+# פלט חישוב הוצאות
+class ExpensesSummaryData(BaseModel):
+    action: Literal["summary"]
+    subscription_count: int
+    monthly_total: float
+    annual_total: float
+
+
+# פלט חישוב חיסכון
+class ExpensesSavingsData(BaseModel):
+    action: Literal["savings"]
+    subscription_id: int
+    name: str
+    current_price: float
+    alternative_price: float
+    monthly_savings: float
+    annual_savings: float
+
+
+# פלט הצלחה של כלי חישוב הוצאות
+class CalculateExpensesSuccess(BaseModel):
+    status: Literal["ok"]
+    data: ExpensesSummaryData | ExpensesSavingsData
+
+
 # אימות מבנה הפלט של כלי הייבוא
 IMPORT_OUTPUT_ADAPTER = TypeAdapter(
     ImportTransactionsSuccess | ErrorOutput
@@ -140,6 +205,10 @@ IMPORT_OUTPUT_ADAPTER = TypeAdapter(
 # אימות מבנה הפלט של כלי ניהול המנויים
 MANAGE_OUTPUT_ADAPTER = TypeAdapter(
     ManageSubscriptionsSuccess | ErrorOutput
+)
+# אימות פלט כלי חישוב ההוצאות
+EXPENSES_OUTPUT_ADAPTER = TypeAdapter(
+    CalculateExpensesSuccess | ErrorOutput
 )
 
 # חוזה הכלי לייבוא עסקאות
@@ -170,6 +239,23 @@ MANAGE_SUBSCRIPTIONS_CONTRACT = {
     "requires_approval": True
 }
 
+# חוזה כלי חישוב ההוצאות
+CALCULATE_EXPENSES_CONTRACT = {
+    "name": "calculate_expenses",
+
+    "description": (
+        "Calculate monthly and annual subscription expenses "
+        "or potential savings from an alternative subscription. "
+        "Does not modify stored subscriptions."
+    ),
+
+    "input_schema": CalculateExpensesArgs.model_json_schema(),
+
+    "output_schema": EXPENSES_OUTPUT_ADAPTER.json_schema(),
+
+    "requires_approval": False
+}
+
 # החזרת תוצאה תקינה
 def ok(data):
     return {
@@ -192,13 +278,16 @@ def err(kind, msg, retryable=False):
 # רשימת הכלים המורשים
 ALLOWED_TOOLS = {
     "import_transactions",
-    "manage_subscriptions"
+    "manage_subscriptions",
+    "calculate_expenses"
 }
+
 
 # התאמת סכמת קלט לכל כלי
 INPUT_SCHEMAS = {
     "import_transactions": ImportTransactionsArgs,
-    "manage_subscriptions": ManageSubscriptionsArgs
+    "manage_subscriptions": ManageSubscriptionsArgs,
+    "calculate_expenses": CalculateExpensesArgs
 }
 
 # קובצי העסקאות המורשים
@@ -408,6 +497,99 @@ def validate_import_output(result):
             "invalid_output",
             "Invalid tool output"
         )
+
+# חישוב הוצאות וחיסכון
+def calculate_expenses(args, user_id):
+
+    # חישוב סך ההוצאות
+    if args.action == "summary":
+
+        subscriptions = database.list_subscriptions(user_id)
+
+        monthly_total = sum(
+            sub["monthly_price"] for sub in subscriptions
+        )
+
+        return ok({
+            "action": "summary",
+            "subscription_count": len(subscriptions),
+            "monthly_total": monthly_total / 100,
+            "annual_total": (monthly_total * 12) / 100
+        })
+
+    # חישוב חיסכון בעקבות מעבר לחלופה
+    subscription = database.get_subscription(
+        user_id,
+        args.subscription_id
+    )
+
+    if subscription is None:
+        return err(
+            "not_found",
+            "Subscription not found"
+        )
+
+    current_price = subscription["monthly_price"]
+
+    alternative_price = price_to_agorot(
+        args.alternative_price
+    )
+
+    monthly_savings = current_price - alternative_price
+
+    return ok({
+        "action": "savings",
+        "subscription_id": subscription["subscription_id"],
+        "name": subscription["name"],
+        "current_price": current_price / 100,
+        "alternative_price": alternative_price / 100,
+        "monthly_savings": monthly_savings / 100,
+        "annual_savings": (monthly_savings * 12) / 100
+    })
+
+    # הפעלת כלי חישוב ההוצאות וטיפול בשגיאות
+def execute_expenses(args, user_id):
+    try:
+        return calculate_expenses(args, user_id)
+
+    except (InvalidOperation, OverflowError):
+        return err(
+            "invalid_input",
+            "Invalid price value"
+        )
+
+    except sqlite3.OperationalError as error:
+        if "locked" in str(error).lower():
+            return err(
+                "database_locked",
+                "Database is temporarily locked",
+                retryable=True
+            )
+
+        return err(
+            "database_error",
+            "Database operation failed"
+        )
+
+    except sqlite3.DatabaseError:
+        return err(
+            "database_error",
+            "Unable to access database"
+        )
+
+
+# אימות הפלט של כלי חישוב ההוצאות
+def validate_expenses_output(result):
+    try:
+        validated = EXPENSES_OUTPUT_ADAPTER.validate_python(result)
+
+        return validated.model_dump(mode="json")
+
+    except ValidationError:
+        return err(
+            "invalid_output",
+            "Invalid tool output"
+        )
         
 # מנגנון הפעלת הכלים
 def run_tool(
@@ -423,14 +605,16 @@ def run_tool(
     if error:
         return err(error[0], error[1])
 
-    # הפעלת כלי ניהול המנויים
-    if name == "manage_subscriptions":
-
+    # כלים שדורשים זיהוי משתמש ושיחה
+    if name in {"manage_subscriptions", "calculate_expenses"}:
         if not user_id or not thread_id:
             return err(
                 "permission_denied",
                 "User and thread identity are required"
             )
+
+    # הפעלת כלי כתיבה ללא ניסיונות חוזרים
+    if name == "manage_subscriptions":
 
         result = execute_manage(
             args,
@@ -441,12 +625,24 @@ def run_tool(
 
         return validate_manage_output(result)
 
-    # הפעלת כלי ייבוא העסקאות
+    # הפעלת כלי קריאה עם אפשרות לניסיון חוזר
     for attempt in range(retries + 1):
 
-        result = execute_import(args.file_path)
+        if name == "import_transactions":
 
-        result = validate_import_output(result)
+            result = execute_import(args.file_path)
+            result = validate_import_output(result)
+
+        elif name == "calculate_expenses":
+
+            result = execute_expenses(args, user_id)
+            result = validate_expenses_output(result)
+
+        else:
+            return err(
+                "permission_denied",
+                "Tool execution is not supported"
+            )
 
         if result["status"] == "ok":
             return result
@@ -459,6 +655,7 @@ def run_tool(
 
         time.sleep(delay + jitter)
 
+        
 # המרת מחיר משקלים לאגורות
 def price_to_agorot(price):
     if price is None:

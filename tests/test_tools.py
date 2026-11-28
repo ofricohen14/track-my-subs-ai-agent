@@ -363,3 +363,181 @@ def test_manage_other_user_subscription(manage_db):
 
     assert saved["monthly_price"] == 6990
 
+# בדיקת סך ההוצאות החודשיות והשנתיות
+def test_expenses_summary(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U001", "Spotify", "Music", 2190
+    )
+
+    database.add_subscription(
+        "U001", "Gym", "Fitness", 25000
+    )
+
+    result = run_tool(
+        "calculate_expenses",
+        {"action": "summary"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 3
+    assert result["data"]["monthly_total"] == 341.80
+    assert result["data"]["annual_total"] == 4101.60
+
+
+    # בדיקת משתמש ללא מנויים
+def test_expenses_empty(manage_db):
+
+    result = run_tool(
+        "calculate_expenses",
+        {"action": "summary"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 0
+    assert result["data"]["monthly_total"] == 0
+    assert result["data"]["annual_total"] == 0
+
+# בדיקת חיסכון חודשי ושנתי
+def test_expenses_savings(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Gym", "Fitness", 25000
+    )
+
+    result = run_tool(
+        "calculate_expenses",
+        {
+            "action": "savings",
+            "subscription_id": subscription_id,
+            "alternative_price": 180
+        },
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["monthly_savings"] == 70
+    assert result["data"]["annual_savings"] == 840
+
+    saved = database.get_subscription(
+        "U001", subscription_id
+    )
+
+    assert saved["monthly_price"] == 25000
+
+# בדיקת חלופה יקרה מהמנוי הקיים
+def test_expenses_negative_savings(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    result = run_tool(
+        "calculate_expenses",
+        {
+            "action": "savings",
+            "subscription_id": subscription_id,
+            "alternative_price": 89.90
+        },
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["monthly_savings"] == -20
+    assert result["data"]["annual_savings"] == -240
+
+    #קלט לא תקין 
+    # בדיקת מחיר חלופה שלילי
+def test_expenses_invalid_input(manage_db):
+
+    result = run_tool(
+        "calculate_expenses",
+        {
+            "action": "savings",
+            "subscription_id": 1,
+            "alternative_price": -50
+        },
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "invalid_input"
+
+# בדיקה שהוצאות משתמשים אינן מתערבבות
+def test_expenses_user_isolation(manage_db):
+
+    database.add_subscription(
+        "U001", "Netflix", "Streaming", 6990
+    )
+
+    database.add_subscription(
+        "U002", "Gym", "Fitness", 25000
+    )
+
+    result = run_tool(
+        "calculate_expenses",
+        {"action": "summary"},
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["subscription_count"] == 1
+    assert result["data"]["monthly_total"] == 69.90
+
+
+# מניעת גישה למנוי של משתמש אחר
+def test_expenses_other_user(manage_db):
+
+    subscription_id = database.add_subscription(
+        "U002", "Netflix", "Streaming", 6990
+    )
+
+    result = run_tool(
+        "calculate_expenses",
+        {
+            "action": "savings",
+            "subscription_id": subscription_id,
+            "alternative_price": 49.90
+        },
+        user_id="U001",
+        thread_id="T001"
+    )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "not_found"
+
+
+# בדיקת התאוששות מתקלה זמנית
+def test_expenses_transient_error(manage_db):
+
+    with patch("src.database.list_subscriptions") as mock_list:
+
+        mock_list.side_effect = [
+            sqlite3.OperationalError("database is locked"),
+            []
+        ]
+
+        result = run_tool(
+            "calculate_expenses",
+            {"action": "summary"},
+            user_id="U001",
+            thread_id="T001"
+        )
+
+        assert mock_list.call_count == 2
+
+    assert result["status"] == "ok"
+    assert result["data"]["monthly_total"] == 0
+
