@@ -1,4 +1,7 @@
 from pydantic import BaseModel, Field, ConfigDict
+from typing import Literal
+from enum import Enum
+from src import database
 
 
 # פרטי אישור המשתמש
@@ -65,3 +68,454 @@ def consume_approval(
     approval.used = True
 
     return True
+
+# מבנה הודעה בהיסטוריית השיחה
+class Message(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["user", "assistant"]
+
+    content: str = Field(min_length=1)
+
+# תיעוד תוצאה שהתקבלה מהפעלת כלי
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step: int = Field(ge=1)
+
+    tool_name: str = Field(min_length=1)
+
+    arguments: dict
+
+    result: dict
+
+# פעולה שממתינה לאישור המשתמש
+class PendingAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_name: Literal[
+        "manage_subscriptions",
+        "delete_subscription"
+    ]
+
+    arguments: dict
+
+    description: str = Field(min_length=1)
+
+# מנוי שזוהה ועדיין לא אושר לשמירה
+class PendingCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    merchant: str = Field(min_length=1)
+
+    monthly_price: float = Field(
+        gt=0,
+        allow_inf_nan=False
+    )
+
+    category: str | None = None
+
+    charge_count: int = Field(ge=2)
+
+    last_charge_date: str
+
+    price_changed: bool
+
+# מצבי הסוכן
+class S(str, Enum):
+    START = "START"
+    CLASSIFY = "CLASSIFY"
+    ASK_USER = "ASK_USER"
+    PLAN = "PLAN"
+    EXECUTE = "EXECUTE"
+    AWAIT_APPROVAL = "AWAIT_APPROVAL"
+    RESPOND = "RESPOND"
+    DONE = "DONE"
+    FAILED = "FAILED"
+    STOPPED_BUDGET = "STOPPED_BUDGET"
+    STOPPED_LOOP = "STOPPED_LOOP"
+
+# אירועים שמשפיעים על מצב הסוכן
+class E(str, Enum):
+    USER_MESSAGE = "USER_MESSAGE"
+    INTENT_UNKNOWN = "INTENT_UNKNOWN"
+    SLOTS_MISSING = "SLOTS_MISSING"
+    SLOTS_OK = "SLOTS_OK"
+    USER_REPLIED = "USER_REPLIED"
+    PLAN_READY = "PLAN_READY"
+    STEP_OK = "STEP_OK"
+    PLAN_DONE = "PLAN_DONE"
+    STEP_RETRY = "STEP_RETRY"
+    STEP_FAILED = "STEP_FAILED"
+    NEEDS_APPROVAL = "NEEDS_APPROVAL"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
+    LOOP_DETECTED = "LOOP_DETECTED"
+    ANSWER_SENT = "ANSWER_SENT"
+
+
+# מצב השיחה של הסוכן
+class AgentState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1)
+
+    thread_id: str = Field(min_length=1)
+
+    messages: list[Message] = Field(default_factory=list)
+
+    observations: list[Observation] = Field(default_factory=list)
+
+    pending_candidates: list[PendingCandidate] = Field(
+        default_factory=list
+    )
+
+    pending_action: PendingAction | None = None
+
+    summary: str = ""
+
+    step: int = Field(default=0, ge=0, le=7)
+
+    max_steps: Literal[7] = 7
+
+    status: S = S.START
+
+# מבנה אירוע
+class Event(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: E
+
+    data: dict = Field(default_factory=dict)
+
+
+# מעברים מותרים בין מצבי הסוכן
+TRANSITIONS = {
+
+    (S.START, E.USER_MESSAGE): S.CLASSIFY,
+
+    (S.CLASSIFY, E.INTENT_UNKNOWN): S.ASK_USER,
+    (S.CLASSIFY, E.SLOTS_MISSING): S.ASK_USER,
+    (S.CLASSIFY, E.SLOTS_OK): S.PLAN,
+
+    (S.ASK_USER, E.USER_REPLIED): S.CLASSIFY,
+
+    (S.PLAN, E.PLAN_READY): S.EXECUTE,
+
+    (S.EXECUTE, E.STEP_OK): S.EXECUTE,
+    (S.EXECUTE, E.STEP_RETRY): S.EXECUTE,
+    (S.EXECUTE, E.STEP_FAILED): S.FAILED,
+    (S.EXECUTE, E.PLAN_DONE): S.RESPOND,
+
+    (S.EXECUTE, E.NEEDS_APPROVAL): S.AWAIT_APPROVAL,
+
+    (S.AWAIT_APPROVAL, E.APPROVED): S.EXECUTE,
+    (S.AWAIT_APPROVAL, E.REJECTED): S.RESPOND,
+
+    (S.EXECUTE, E.BUDGET_EXHAUSTED): S.STOPPED_BUDGET,
+    (S.EXECUTE, E.LOOP_DETECTED): S.STOPPED_LOOP,
+
+    (S.RESPOND, E.ANSWER_SENT): S.DONE,
+
+    (S.DONE, E.USER_MESSAGE): S.CLASSIFY,
+    (S.FAILED, E.USER_MESSAGE): S.CLASSIFY,
+    (S.STOPPED_BUDGET, E.USER_MESSAGE): S.CLASSIFY,
+    (S.STOPPED_LOOP, E.USER_MESSAGE): S.CLASSIFY
+}
+
+# עדכון מצב הסוכן בהתאם לאירוע
+def apply_event(state: AgentState, event: Event) -> AgentState:
+
+    # בדיקת חוקיות המעבר
+    transition = (state.status, event.type)
+
+    if transition not in TRANSITIONS:
+        raise ValueError(
+            f"Invalid transition: {state.status.value} "
+            f"+ {event.type.value}"
+        )
+
+    # יצירת עותק של המצב הקיים
+    new_state = state.model_copy(deep=True)
+
+    # התחלת בקשה חדשה
+    if event.type == E.USER_MESSAGE:
+
+        new_state.step = 0
+        new_state.pending_action = None
+        new_state.pending_candidates = []
+
+        new_state.messages.append(
+            Message(
+                role="user",
+                content=event.data["content"]
+            )
+        )
+
+    # בקשת הבהרה מהמשתמש
+    elif event.type in {
+        E.INTENT_UNKNOWN,
+        E.SLOTS_MISSING
+    }:
+
+        new_state.messages.append(
+            Message(
+                role="assistant",
+                content=event.data["content"]
+            )
+        )
+
+        # קבלת תשובה מהמשתמש
+    elif event.type == E.USER_REPLIED:
+
+        new_state.step = 0
+
+        new_state.messages.append(
+            Message(
+                role="user",
+                content=event.data["content"]
+            )
+        )
+
+    # תיעוד תוצאה של הפעלת כלי
+    elif event.type in {
+        E.STEP_OK,
+        E.STEP_FAILED
+    }:
+
+        if new_state.step >= new_state.max_steps:
+            raise ValueError("Step limit reached")
+
+        new_state.step += 1
+
+        observation = Observation(
+            step=new_state.step,
+            tool_name=event.data["tool_name"],
+            arguments=event.data["arguments"],
+            result=event.data["result"]
+        )
+
+        new_state.observations.append(observation)
+
+        # שמירת מועמדים שזוהו בקובץ העסקאות
+        if (
+            observation.tool_name == "import_transactions"
+            and observation.result["status"] == "ok"
+        ):
+
+            candidates = observation.result["data"]["candidates"]
+
+            new_state.pending_candidates = [
+                PendingCandidate(**candidate)
+                for candidate in candidates
+            ]
+
+        # ניקוי פעולה ממתינה לאחר ביצועה
+        if (
+            new_state.pending_action is not None
+            and new_state.pending_action.tool_name
+            == observation.tool_name
+            and new_state.pending_action.arguments
+            == observation.arguments
+        ):
+            new_state.pending_action = None
+
+    # בקשת אישור מהמשתמש
+    elif event.type == E.NEEDS_APPROVAL:
+
+        new_state.pending_action = PendingAction(
+            tool_name=event.data["tool_name"],
+            arguments=event.data["arguments"],
+            description=event.data["description"]
+        )
+
+        new_state.messages.append(
+            Message(
+                role="assistant",
+                content=event.data["description"]
+            )
+        )
+
+        # המשתמש אישר את הפעולה
+    elif event.type == E.APPROVED:
+
+        if new_state.pending_action is None:
+            raise ValueError("No pending action")
+
+        new_state.step = 0
+
+        new_state.messages.append(
+            Message(
+                role="user",
+                content=event.data["content"]
+            )
+        )
+
+    # המשתמש דחה את הפעולה
+    elif event.type == E.REJECTED:
+
+        new_state.pending_action = None
+
+        new_state.messages.append(
+            Message(
+                role="user",
+                content=event.data["content"]
+            )
+        )
+
+    # שמירת התשובה הסופית
+    elif event.type == E.ANSWER_SENT:
+
+        new_state.messages.append(
+            Message(
+                role="assistant",
+                content=event.data["content"]
+            )
+        )
+
+        new_state.pending_action = None
+
+    # מעבר למצב הבא
+    new_state.status = TRANSITIONS[transition]
+
+    return new_state
+
+
+# ניהול ושמירת מצב השיחות
+class ThreadStore:
+
+    def __init__(self):
+        self.threads = {}
+
+    # שליפת שיחה קיימת או יצירת שיחה חדשה
+    def get(self, user_id, thread_id):
+
+        key = (user_id, thread_id)
+
+        if key not in self.threads:
+
+            self.threads[key] = AgentState(
+                user_id=user_id,
+                thread_id=thread_id
+            )
+
+        return self.threads[key].model_copy(deep=True)
+
+    # שמירת מצב השיחה המעודכן
+    def save(self, state: AgentState):
+
+        key = (state.user_id, state.thread_id)
+
+        self.threads[key] = state.model_copy(deep=True)
+
+
+# מבנה העדפה של המשתמש
+class UserNote(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True
+    )
+
+    key: str = Field(min_length=1, max_length=50)
+
+    value: str = Field(min_length=1, max_length=300)
+
+
+# ניהול זיכרון מתמשך של העדפות המשתמש
+class NoteStore:
+
+    def __init__(self):
+        connection = database.get_connection()
+
+        try:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS user_notes (
+                    user_id TEXT NOT NULL,
+                    note_key TEXT NOT NULL,
+                    note_value TEXT NOT NULL,
+                    PRIMARY KEY (user_id, note_key)
+                )
+            """)
+
+            connection.commit()
+
+        finally:
+            connection.close()
+
+    # שמירת העדפה או עדכון העדפה קיימת
+    def save(self, user_id, key, value):
+
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ValueError("User identity is required")
+
+        note = UserNote(key=key, value=value)
+
+        connection = database.get_connection()
+
+        try:
+            connection.execute("""
+                INSERT INTO user_notes
+                    (user_id, note_key, note_value)
+                VALUES (?, ?, ?)
+
+                ON CONFLICT(user_id, note_key)
+                DO UPDATE SET
+                    note_value = excluded.note_value
+
+            """, (user_id, note.key, note.value))
+
+            connection.commit()
+
+        finally:
+            connection.close()
+
+    # שליפת העדפות המשתמש
+    def get(self, user_id):
+
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise ValueError("User identity is required")
+
+        connection = database.get_connection()
+
+        try:
+            rows = connection.execute("""
+                SELECT note_key, note_value
+                FROM user_notes
+                WHERE user_id = ?
+            """, (user_id,)).fetchall()
+
+            return {
+                row["note_key"]: row["note_value"]
+                for row in rows
+            }
+
+        finally:
+            connection.close()
+
+# בדיקה האם נותר תקציב להפעלת כלי נוסף
+def has_step_budget(state: AgentState) -> bool:
+
+    return state.step < state.max_steps
+
+
+# זיהוי חזרה רצופה על אותה פעולה מוצלחת
+def detect_loop(
+    state: AgentState,
+    tool_name: str,
+    arguments: dict
+) -> bool:
+
+    current_observations = state.observations[-state.step:] if state.step > 0 else []
+
+    if len(current_observations) < 3:
+        return False
+
+    recent = current_observations[-3:]
+
+    return all(
+        observation.tool_name == tool_name
+        and observation.arguments == arguments
+        and observation.result.get("status") == "ok"
+        for observation in recent
+    )
