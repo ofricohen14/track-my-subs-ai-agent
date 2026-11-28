@@ -1,5 +1,5 @@
 import csv
-from pydantic import BaseModel, Field, ConfigDict, ValidationError, TypeAdapter , model_validator, model_validator
+from pydantic import BaseModel, Field, ConfigDict, ValidationError, TypeAdapter , model_validator
 from datetime import date
 from pathlib import Path
 import time
@@ -531,7 +531,6 @@ def read_transactions(file_path, timeout=TIMEOUT):
     return rows
 
 
-
 # אימות וניקוי העסקאות
 def validate_transactions(rows):
     transactions = []
@@ -658,17 +657,14 @@ def execute_import(file_path):
     except OSError:
         return err("file_error", "Unable to read file")
 
-# אימות הפלט של הכלי
-def validate_import_output(result):
-    try:
-        validated = IMPORT_OUTPUT_ADAPTER.validate_python(result)
-        return validated.model_dump(mode="json")
 
-    except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
-        )
+# טיפול משותף בשגיאות תפעול של מסד הנתונים
+def database_operation_error(error, retryable):
+    if "locked" in str(error).lower():
+        return err("database_locked", "Database is temporarily locked",
+                   retryable=retryable)
+    return err("database_error", "Database operation failed")
+
 
 # חישוב הוצאות וחיסכון
 def calculate_expenses(args, user_id):
@@ -731,17 +727,7 @@ def execute_expenses(args, user_id):
         )
 
     except sqlite3.OperationalError as error:
-        if "locked" in str(error).lower():
-            return err(
-                "database_locked",
-                "Database is temporarily locked",
-                retryable=True
-            )
-
-        return err(
-            "database_error",
-            "Database operation failed"
-        )
+        return database_operation_error(error, retryable=True)
 
     except sqlite3.DatabaseError:
         return err(
@@ -749,19 +735,6 @@ def execute_expenses(args, user_id):
             "Unable to access database"
         )
 
-
-# אימות הפלט של כלי חישוב ההוצאות
-def validate_expenses_output(result):
-    try:
-        validated = EXPENSES_OUTPUT_ADAPTER.validate_python(result)
-
-        return validated.model_dump(mode="json")
-
-    except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
-        )
 
 # טעינת קטלוג החלופות ואימות הנתונים
 def load_alternatives():
@@ -852,18 +825,6 @@ def execute_alternatives(args):
         )
 
 
-# אימות הפלט של כלי חיפוש החלופות
-def validate_alternatives_output(result):
-    try:
-        validated = ALTERNATIVES_OUTPUT_ADAPTER.validate_python(result)
-
-        return validated.model_dump(mode="json")
-
-    except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
-        )
 # מחיקת מנוי לאחר אישור המשתמש
 def delete_subscription(args, user_id, thread_id, approval):
 
@@ -920,17 +881,7 @@ def execute_delete(args, user_id, thread_id, approval):
         )
 
     except sqlite3.OperationalError as error:
-        if "locked" in str(error).lower():
-            return err(
-                "database_locked",
-                "Database is temporarily locked",
-                retryable=False
-            )
-
-        return err(
-            "database_error",
-            "Database operation failed"
-        )
+        return database_operation_error(error, retryable=False)
 
     except OverflowError:
         return err(
@@ -945,18 +896,6 @@ def execute_delete(args, user_id, thread_id, approval):
         )
 
 
-# אימות פלט כלי המחיקה
-def validate_delete_output(result):
-    try:
-        validated = DELETE_OUTPUT_ADAPTER.validate_python(result)
-
-        return validated.model_dump(mode="json")
-
-    except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
-        )
 # שליפת מנויים וסינון לפי פרטי החיפוש
 def get_subscriptions(args, user_id):
 
@@ -989,17 +928,7 @@ def execute_get_subscriptions(args, user_id):
         return get_subscriptions(args, user_id)
 
     except sqlite3.OperationalError as error:
-        if "locked" in str(error).lower():
-            return err(
-                "database_locked",
-                "Database is temporarily locked",
-                retryable=True
-            )
-
-        return err(
-            "database_error",
-            "Database operation failed"
-        )
+        return database_operation_error(error, retryable=True)
 
     except sqlite3.DatabaseError:
         return err(
@@ -1008,109 +937,72 @@ def execute_get_subscriptions(args, user_id):
         )
 
 
-# אימות פלט כלי שליפת המנויים
-def validate_get_subscriptions_output(result):
+# התאמת סכמת הפלט לכל כלי
+OUTPUT_ADAPTERS = {
+    "import_transactions": IMPORT_OUTPUT_ADAPTER,
+    "manage_subscriptions": MANAGE_OUTPUT_ADAPTER,
+    "calculate_expenses": EXPENSES_OUTPUT_ADAPTER,
+    "search_alternatives": ALTERNATIVES_OUTPUT_ADAPTER,
+    "delete_subscription": DELETE_OUTPUT_ADAPTER,
+    "get_subscriptions": GET_SUBSCRIPTIONS_OUTPUT_ADAPTER
+}
+
+# אימות פלט משותף לכל הכלים
+def validate_output(name, result):
     try:
-        validated = GET_SUBSCRIPTIONS_OUTPUT_ADAPTER.validate_python(
-            result
-        )
-
+        validated = OUTPUT_ADAPTERS[name].validate_python(result)
         return validated.model_dump(mode="json")
-
     except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
-        )
+        return err("invalid_output", "Invalid tool output")
 
-    
-        
-# מנגנון הפעלת הכלים
-def run_tool(
-    name,
-    raw_args,
-    retries=MAX_RETRIES,
-    user_id=None,
-    thread_id=None,
-    approval=None
-):
+
+# הפעלת הכלי המתאים
+def execute_tool(name, args, user_id, thread_id, approval):
+    if name == "import_transactions":
+        return execute_import(args.file_path)
+    if name == "calculate_expenses":
+        return execute_expenses(args, user_id)
+    if name == "search_alternatives":
+        return execute_alternatives(args)
+    if name == "get_subscriptions":
+        return execute_get_subscriptions(args, user_id)
+    if name == "manage_subscriptions":
+        return execute_manage(args, user_id, thread_id, approval)
+    if name == "delete_subscription":
+        return execute_delete(args, user_id, thread_id, approval)
+    return err("permission_denied", "Tool execution is not supported")
+
+
+# אימות הקלט, הפעלה, אימות הפלט וניסיונות חוזרים
+def run_tool(name, raw_args, retries=MAX_RETRIES,
+             user_id=None, thread_id=None, approval=None):
     args, error = check(name, raw_args)
-
     if error:
         return err(error[0], error[1])
 
-    # כלים שדורשים זיהוי משתמש ושיחה
-    if name in {
-        "manage_subscriptions",
-        "calculate_expenses",
-        "delete_subscription",
-        "get_subscriptions"
-    }:
+    # כלים התלויים בזהות המשתמש והשיחה
+    if name in {"manage_subscriptions", "calculate_expenses",
+                "delete_subscription", "get_subscriptions"}:
         if not user_id or not thread_id:
-            return err(
-                "permission_denied",
-                "User and thread identity are required"
-            )
+            return err("permission_denied", "User and thread identity are required")
 
-    # הפעלת כלי ניהול המנויים
-    if name == "manage_subscriptions":
-        result = execute_manage(
-            args,
-            user_id,
-            thread_id,
-            approval
-        )
+    # פעולות כתיבה אינן חוזרות אוטומטית
+    if name in {"manage_subscriptions", "delete_subscription"}:
+        retries = 0
 
-        return validate_manage_output(result)
-
-    # הפעלת כלי המחיקה
-    if name == "delete_subscription":
-        result = execute_delete(
-            args,
-            user_id,
-            thread_id,
-            approval
-        )
-
-        return validate_delete_output(result)
-
-    # הפעלת כלי קריאה עם אפשרות לניסיון חוזר
     for attempt in range(retries + 1):
-
-        if name == "import_transactions":
-            result = execute_import(args.file_path)
-            result = validate_import_output(result)
-
-        elif name == "calculate_expenses":
-            result = execute_expenses(args, user_id)
-            result = validate_expenses_output(result)
-
-        elif name == "search_alternatives":
-            result = execute_alternatives(args)
-            result = validate_alternatives_output(result)
-
-        elif name == "get_subscriptions":
-            result = execute_get_subscriptions(args, user_id)
-            result = validate_get_subscriptions_output(result)
-
-        else:
-            return err(
-                "permission_denied",
-                "Tool execution is not supported"
-            )
+        result = execute_tool(name, args, user_id, thread_id, approval)
+        result = validate_output(name, result)
 
         if result["status"] == "ok":
             return result
-
         if not result["error"]["retryable"] or attempt == retries:
             return result
 
-        delay = 0.5 * (2 ** attempt)
-        jitter = random.uniform(0, 0.2)
+        # המתנה מדורגת לפני ניסיון חוזר
+        time.sleep(0.5 * (2 ** attempt) + random.uniform(0, 0.2))
 
-        time.sleep(delay + jitter)
-        
-                
+
 # המרת מחיר משקלים לאגורות
 def price_to_agorot(price):
     if price is None:
@@ -1215,34 +1107,10 @@ def execute_manage(args, user_id, thread_id, approval):
         )
 
     except sqlite3.OperationalError as error:
-
-        if "locked" in str(error).lower():
-            return err(
-                "database_locked",
-                "Database is temporarily locked",
-                retryable=False
-            )
-
-        return err(
-            "database_error",
-            "Database operation failed"
-        )
+        return database_operation_error(error, retryable=False)
 
     except sqlite3.DatabaseError:
         return err(
             "database_error",
             "Unable to access database"
-        )
-
-# אימות הפלט של כלי ניהול המנויים
-def validate_manage_output(result):
-    try:
-        validated = MANAGE_OUTPUT_ADAPTER.validate_python(result)
-
-        return validated.model_dump(mode="json")
-
-    except ValidationError:
-        return err(
-            "invalid_output",
-            "Invalid tool output"
         )
