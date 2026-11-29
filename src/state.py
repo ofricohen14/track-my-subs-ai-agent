@@ -554,18 +554,18 @@ def detect_loop(
 def build_context(
     state: AgentState,
     notes: dict,
-    mode: Literal["full", "compact"] = "full",
+    mode: Literal["full", "last_n", "notes", "summary", "compact", "full_memory"] = "full_memory",
     last_n: int = 4
 ):
 
-    if mode not in {"full", "compact"}:
+    if mode not in {"full", "last_n", "notes", "summary", "compact", "full_memory"}:
         raise ValueError("Invalid context mode")
 
     if last_n < 1:
         raise ValueError("last_n must be positive")
 
     # בחירת היסטוריית השיחה
-    if mode == "full":
+    if mode in {"full", "full_memory"}:
         messages = state.messages
 
     else:
@@ -580,9 +580,9 @@ def build_context(
             for message in messages
         ],
 
-        "summary": state.summary,
+        "summary": state.summary if mode in {"summary", "compact", "full_memory"} else "",
 
-        "user_notes": notes,
+        "user_notes": notes if mode in {"notes", "compact", "full_memory"} else {},
 
         "observations": [
             observation.model_dump(mode="json")

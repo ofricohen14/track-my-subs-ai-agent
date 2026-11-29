@@ -3,7 +3,7 @@
         "mode": "full",
         "model": "mock",
         "message_count": 9,
-        "character_count": 722,
+        "character_count": 690,
         "answer": {
             "netflix_price": "69.90 NIS",
             "streaming_preference": "No ads"
@@ -12,7 +12,22 @@
         "missing_information": []
     },
     {
-        "mode": "compact",
+        "mode": "last_n",
+        "model": "mock",
+        "message_count": 4,
+        "character_count": 402,
+        "answer": {
+            "netflix_price": "Unknown",
+            "streaming_preference": "Unknown"
+        },
+        "correct": false,
+        "missing_information": [
+            "netflix_price",
+            "streaming_preference"
+        ]
+    },
+    {
+        "mode": "notes",
         "model": "mock",
         "message_count": 4,
         "character_count": 434,
@@ -24,5 +39,17 @@
         "missing_information": [
             "netflix_price"
         ]
+    },
+    {
+        "mode": "summary",
+        "model": "mock",
+        "message_count": 4,
+        "character_count": 462,
+        "answer": {
+            "netflix_price": "69.90 NIS",
+            "streaming_preference": "No ads"
+        },
+        "correct": true,
+        "missing_information": []
     }
 ]

@@ -18,24 +18,15 @@ def mock_context_answer(context):
         for message in context["messages"]
         if message["role"] == "user"
     )
+    text = history + " " + context["summary"]
 
-    # איתור המחיר מתוך ההיסטוריה
-    match = re.search(
-        r"Netflix costs (\d+(?:\.\d+)?) NIS",
-        history
-    )
+    # חיפוש העובדות רק במידע שהועבר למודל המדומה
+    match = re.search(r"Netflix costs (\d+(?:\.\d+)?) NIS", text)
+    price = match.group(1) + " NIS" if match else "Unknown"
 
-    price = (
-        match.group(1) + " NIS"
-        if match
-        else "Unknown"
-    )
-
-    # שליפת העדפת המשתמש
-    preference = context["user_notes"].get(
-        "streaming_preference",
-        "Unknown"
-    )
+    preference = context["user_notes"].get("streaming_preference", "Unknown")
+    if "without ads" in text:
+        preference = "No ads"
 
     return {
         "netflix_price": price,
@@ -92,6 +83,9 @@ def run_experiment():
         ]
     )
 
+    # סיכום ידני של ההודעות הישנות לצורך הניסוי
+    state.summary = "Netflix costs 69.90 NIS. User prefers streaming without ads."
+
     # הדמיית העדפה מהזיכרון המתמשך
     notes = {
         "streaming_preference": "No ads"
@@ -105,8 +99,8 @@ def run_experiment():
 
     results = []
 
-    # הרצת אותה שאלה בשני מצבי הקשר
-    for mode in ["full", "compact"]:
+    # הרצת אותה שאלה בארבעה מצבי הקשר
+    for mode in ["full", "last_n", "notes", "summary"]:
 
         context = build_context(
             state,

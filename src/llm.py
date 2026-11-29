@@ -78,7 +78,7 @@ For a tool action, provide tool_name and arguments.
 For clarify or final, provide content instead.
 """
 
-def llm_decide(state: AgentState, mode="full") -> Action:
+def llm_decide(state: AgentState, mode="full_memory") -> Action:
 
     api_key = os.getenv("GEMINI_API_KEY")
     model_name = os.getenv("GEMINI_MODEL")
