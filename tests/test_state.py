@@ -34,82 +34,21 @@ def test_valid_approval(approval):
 
     assert result is True
 
-#לא התקבל אישור
-def test_missing_approval(approval):
-    result = check_approval(
-        None,
-        "U001",
-        "T001",
-        "manage_subscriptions",
-        approval.arguments.copy()
-    )
+# בדיקת דחיית אישור חסר, מסורב או שאינו תואם לפעולה
+def test_invalid_approvals(approval):
+    arguments = approval.arguments.copy()
+    tool = "manage_subscriptions"
 
-    assert result is False
+    assert check_approval(None, "U001", "T001", tool, arguments) is False
 
-#המשתמש סירב
-def test_rejected_approval(approval):
-    approval.approved = False
+    rejected = approval.model_copy(update={"approved": False})
+    assert check_approval(rejected, "U001", "T001", tool, arguments) is False
+    assert check_approval(approval, "U002", "T001", tool, arguments) is False
+    assert check_approval(approval, "U001", "T002", tool, arguments) is False
+    assert check_approval(approval, "U001", "T001", "delete_subscription", arguments) is False
 
-    result = check_approval(
-        approval,
-        "U001",
-        "T001",
-        "manage_subscriptions",
-        approval.arguments.copy()
-    )
-
-    assert result is False
-
-#משתמש אחר
-def test_wrong_user_approval(approval):
-    result = check_approval(
-        approval,
-        "U002",
-        "T001",
-        "manage_subscriptions",
-        approval.arguments.copy()
-    )
-
-    assert result is False
-
-#שיחה אחרת
-def test_wrong_thread_approval(approval):
-    result = check_approval(
-        approval,
-        "U001",
-        "T002",
-        "manage_subscriptions",
-        approval.arguments.copy()
-    )
-
-    assert result is False
-
-#כלי אחר
-def test_wrong_tool_approval(approval):
-    result = check_approval(
-        approval,
-        "U001",
-        "T001",
-        "delete_subscription",
-        approval.arguments.copy()
-    )
-
-    assert result is False
-
-#שינוי בפרטי הפעולה
-def test_changed_arguments_approval(approval):
-    arguments = approval.arguments.copy() #כדי ליצור עותק של המילון.
     arguments["monthly_price"] = 99.90
-
-    result = check_approval(
-        approval,
-        "U001",
-        "T001",
-        "manage_subscriptions",
-        arguments
-    )
-
-    assert result is False
+    assert check_approval(approval, "U001", "T001", tool, arguments) is False
 
 #שימוש חוזר באישור
 def test_approval_reuse(approval):
@@ -286,30 +225,6 @@ def test_thread_store_thread_isolation():
     assert state2.status == S.START
 
 
-# בדיקת בידוד בין שתי שיחות
-def test_thread_store_thread_isolation():
-
-    store = ThreadStore()
-
-    state1 = store.get("U001", "T001")
-
-    state1 = apply_event(
-        state1,
-        Event(
-            type=E.USER_MESSAGE,
-            data={"content": "Find Netflix alternatives"}
-        )
-    )
-
-    store.save(state1)
-
-    state2 = store.get("U001", "T002")
-
-    assert len(state1.messages) == 1
-    assert state2.messages == []
-    assert state2.status == S.START
-
-
 # בדיקת בידוד בין משתמשים שונים
 def test_thread_store_user_isolation():
 
@@ -367,34 +282,15 @@ def note_store(tmp_path, monkeypatch):
     return NoteStore()
 
 
-# בדיקת שמירה ושליפה
-def test_note_store_save(note_store):
+# בדיקת שמירה, שליפה ועדכון של העדפה
+def test_note_store_save_and_update(note_store):
+    note_store.save("U001", "ads_preference", "no_ads")
+    assert note_store.get("U001")["ads_preference"] == "no_ads"
 
-    note_store.save(
-        "U001", "ads_preference", "no_ads"
-    )
-
+    note_store.save("U001", "ads_preference", "ads_allowed")
     notes = note_store.get("U001")
-
-    assert notes["ads_preference"] == "no_ads"
-
-
-# בדיקת עדכון העדפה קיימת
-def test_note_store_update(note_store):
-
-    note_store.save(
-        "U001", "ads_preference", "no_ads"
-    )
-
-    note_store.save(
-        "U001", "ads_preference", "ads_allowed"
-    )
-
-    notes = note_store.get("U001")
-
     assert len(notes) == 1
     assert notes["ads_preference"] == "ads_allowed"
-
 
 # בדיקת בידוד בין משתמשים
 def test_note_store_user_isolation(note_store):
@@ -441,41 +337,19 @@ def test_note_store_invalid_input(note_store):
 
     assert note_store.get("U001") == {}
 
-# בדיקת תקציב צעדים זמין
+# בדיקת תקציב צעדים לפני ואחרי מיצוי התקציב
 def test_has_step_budget():
-
-    state = AgentState(
-        user_id="U001",
-        thread_id="T001",
-        step=3
-    )
-
+    state = AgentState(user_id="U001", thread_id="T001", step=3)
     assert has_step_budget(state) is True
 
-
-# בדיקה כאשר תקציב הצעדים נגמר
-def test_no_step_budget():
-
-    state = AgentState(
-        user_id="U001",
-        thread_id="T001",
-        step=7
-    )
-
+    state.step = 7
     assert has_step_budget(state) is False
 
-
-# בדיקת זיהוי לולאה
+# בדיקת לולאה, פרמטרים שונים והרצה קודמת
 def test_detect_loop():
-
-    state = AgentState(
-        user_id="U001",
-        thread_id="T001",
-        step=3
-    )
+    state = AgentState(user_id="U001", thread_id="T001", step=3)
 
     for i in range(3):
-
         state.observations.append(
             Observation(
                 step=i + 1,
@@ -485,65 +359,12 @@ def test_detect_loop():
             )
         )
 
-    assert detect_loop(
-        state,
-        "get_subscriptions",
-        {"name": "Netflix"}
-    ) is True
+    assert detect_loop(state, "get_subscriptions", {"name": "Netflix"}) is True
+    assert detect_loop(state, "get_subscriptions", {"name": "Spotify"}) is False
 
-
-# בדיקה שפרמטרים שונים אינם נחשבים ללולאה
-def test_detect_loop_different_arguments():
-
-    state = AgentState(
-        user_id="U001",
-        thread_id="T001",
-        step=3
-    )
-
-    for i in range(3):
-
-        state.observations.append(
-            Observation(
-                step=i + 1,
-                tool_name="get_subscriptions",
-                arguments={"name": "Netflix"},
-                result={"status": "ok"}
-            )
-        )
-
-    assert detect_loop(
-        state,
-        "get_subscriptions",
-        {"name": "Spotify"}
-    ) is False
-
-
-# בדיקה שהרצה קודמת אינה גורמת לזיהוי לולאה
-def test_detect_loop_previous_run():
-
-    state = AgentState(
-        user_id="U001",
-        thread_id="T001",
-        step=0
-    )
-
-    for i in range(3):
-
-        state.observations.append(
-            Observation(
-                step=i + 1,
-                tool_name="get_subscriptions",
-                arguments={"name": "Netflix"},
-                result={"status": "ok"}
-            )
-        )
-
-    assert detect_loop(
-        state,
-        "get_subscriptions",
-        {"name": "Netflix"}
-    ) is False
+    # תוצאות מהרצה קודמת אינן חלק מההרצה הנוכחית
+    state.step = 0
+    assert detect_loop(state, "get_subscriptions", {"name": "Netflix"}) is False
 
 # השוואה בין הקשר מלא להקשר מצומצם
 def test_context_comparison():
