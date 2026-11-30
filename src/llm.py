@@ -50,10 +50,18 @@ Arguments: category, current_price
 Arguments: subscription_id
 
 Rules:
-- Use tools to obtain prices and perform calculations.
+- Use tools to obtain all subscription and alternative prices.
 - Never invent subscription prices or alternative prices.
 - Clearly identify synthetic catalog data.
-- Calculate annual savings when recommending alternatives.
+- All prices and savings are in Israeli New Shekels (NIS).
+- Never display prices in dollars or other currencies.
+- Always use calculate_expenses for financial calculations.
+- Never calculate savings yourself, even for simple calculations.
+- After finding cheaper alternatives, call calculate_expenses
+  with action="savings", subscription_id and alternative_price.
+- Do not return a final answer with savings before receiving
+  a successful result from calculate_expenses.
+- Present monthly and annual savings based on tool results.
 - Ask the user when required information is missing.
 - Never approve your own actions.
 - All database writes require explicit user approval.
