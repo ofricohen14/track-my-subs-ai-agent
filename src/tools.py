@@ -748,15 +748,18 @@ def load_alternatives():
     return alternatives
 
 # חיפוש חלופות זולות באותה קטגוריה
-def search_alternatives(args):
+def search_alternatives(args, timeout=TIMEOUT):
+    start = time.monotonic()
 
     alternatives = load_alternatives()
+    check_timeout(start, timeout)
 
     current_price = price_to_agorot(args.current_price)
 
     matches = []
 
     for alternative in alternatives:
+        check_timeout(start, timeout)
 
         same_category = (
             alternative.category.casefold()
@@ -774,7 +777,7 @@ def search_alternatives(args):
     # מיון החלופות מהזולה ליקרה
     matches.sort(key=lambda item: item.monthly_price)
 
-    return ok({
+    result = ok({
         "category": args.category,
         "current_price": args.current_price,
         "alternatives": [
@@ -782,6 +785,9 @@ def search_alternatives(args):
             for item in matches
         ]
     })
+    check_timeout(start, timeout)
+    return result
+
 # הפעלת כלי חיפוש החלופות וטיפול בשגיאות
 def execute_alternatives(args):
     try:

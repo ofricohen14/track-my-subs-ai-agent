@@ -642,6 +642,21 @@ def test_search_alternatives_transient():
     assert result["status"] == "ok"
     assert result["data"]["alternatives"] == []
 
+# בדיקת חריגה ממגבלת הזמן לאחר טעינת הקטלוג
+def test_search_alternatives_timeout():
+    with patch("src.tools.load_alternatives", return_value=[]):
+        with patch("src.tools.time.monotonic", side_effect=[0, 6]):
+            result = run_tool(
+                "search_alternatives",
+                {"category": "Fitness", "current_price": 250},
+                retries=0
+            )
+
+    assert result["status"] == "error"
+    assert result["error"]["type"] == "timeout"
+    assert result["error"]["retryable"] is True
+
+
 # בדיקת קטלוג עם תוכן לא תקין
 def test_search_alternatives_invalid_catalog(
     tmp_path, monkeypatch

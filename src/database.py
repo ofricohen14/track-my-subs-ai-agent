@@ -8,7 +8,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "subscriptions.db"
 
 # יצירת חיבור למסד הנתונים
 def get_connection():
-    connection = sqlite3.connect(DB_PATH)
+    connection = sqlite3.connect(DB_PATH, timeout=5.0)
     connection.row_factory = sqlite3.Row
 
     return connection
