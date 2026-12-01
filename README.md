@@ -101,7 +101,7 @@ python -m src.success_metrics
 
 ## הרצה באמצעות Google Colab
 
-[פתיחת מחברת הקולאב](https://colab.research.google.com/drive/1Mw537b2tzwDjunrSvtqlz2krR1I8FAYZ?usp=sharing)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1Mw537b2tzwDjunrSvtqlz2krR1I8FAYZ?usp=sharing)
 
 המחברת כוללת את התקנת הספריות, הרצת הבדיקות, הדגמת הסוכן, השוואת אסטרטגיות לניהול הקשר ובדיקת מדדי ההצלחה.
 
