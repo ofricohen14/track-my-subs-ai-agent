@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from src.tools import run_tool, check, err, DATA_DIR
+from src.graph_state import GraphState
+from src.state import Message, Observation
 
 from src.state import (
     AgentState,
@@ -413,27 +415,38 @@ def decide_expenses(request, observations):
                 )
             )
 
-# מנגנון החלטות מדומה לצורך בדיקות
-def scripted_decide(state: AgentState) -> Action:
 
+def decide_from_history(messages, observations) -> Action:
+    """בחירת הפעולה הבאה לפי ההודעות ותוצאות הכלים."""
+
+    # שליפת הודעות המשתמש מתוך היסטוריית השיחה
     user_messages = [
         message.content
-        for message in state.messages
+        for message in messages
         if message.role == "user"
     ]
+
+    # בקשת הבהרה כאשר לא התקבלה הודעת משתמש
+    if not user_messages:
+        return Action(
+            type="clarify",
+            content="What would you like to do with your subscriptions?"
+        )
+
     request = user_messages[-1].casefold()
-    # הבנת תשובה קצרה לשאלת מיקוד
-    if len(state.messages) >= 2:
-        previous = state.messages[-2]
+
+    # התייחסות לתשובה קצרה לשאלת מיקוד
+    if len(messages) >= 2:
+        previous = messages[-2]
+
         if (
             previous.role == "assistant"
             and "Which subscription should I find alternatives for?"
             in previous.content
         ):
             request = "find alternatives to " + request
-    # תוצאות הכלים בהרצה הנוכחית בלבד
-    observations = current_run_observations(state)
 
+    # בדיקת סוגי הבקשות לפי סדר העדיפות הקיים
     action = decide_add(request, user_messages)
     if action is not None:
         return action
@@ -461,10 +474,44 @@ def scripted_decide(state: AgentState) -> Action:
     action = decide_expenses(request, observations)
     if action is not None:
         return action
+
     return Action(
         type="clarify",
         content="What would you like to do with your subscriptions?"
     )
+
+
+def scripted_decide(state: AgentState) -> Action:
+    """קבלת החלטה במימוש הקודם."""
+
+    return decide_from_history(
+        state.messages,
+        current_run_observations(state)
+    )
+
+
+def graph_scripted_decide(state: GraphState) -> Action:
+    """קבלת החלטה מדומה עבור הגרף החדש."""
+
+    # אימות הודעות השיחה
+    messages = [
+        Message.model_validate(item)
+        for item in state["messages"]
+    ]
+
+    # בחירת תוצאות הכלים מההרצה הנוכחית
+    step = state["step"]
+    current = state["observations"][-step:] if step > 0 else []
+
+    # העברת תוצאות מוצלחות בלבד למנגנון ההחלטות
+    observations = [
+        Observation.model_validate(item)
+        for item in current
+        if item["result"]["status"] == "ok"
+    ]
+
+    return decide_from_history(messages, observations)
+
 
 # המשך הרצה לאחר תשובת המשתמש לבקשת אישור
 def handle_approval(
