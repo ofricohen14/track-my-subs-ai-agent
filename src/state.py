@@ -550,15 +550,19 @@ def detect_loop(
             return False
     return True
 
-# בניית ההקשר שיועבר למודל
-def build_context(
-    state: AgentState,
-    notes: dict,
-    mode: Literal["full", "last_n", "notes", "summary", "compact", "full_memory"] = "full_memory",
-    last_n: int = 4
-):
 
-    if mode not in {"full", "last_n", "notes", "summary", "compact", "full_memory"}:
+def build_context(state, notes, mode="full_memory", last_n=4):
+    """בניית ההקשר שיועבר למודל בהתאם למצב הזיכרון."""
+
+    # התאמה למבנה המצב החדש של הגרף
+    if isinstance(state, dict):
+        return build_graph_context(state, notes, mode, last_n)
+
+    # בדיקת תקינות הגדרות הזיכרון
+    if mode not in {
+        "full", "last_n", "notes",
+        "summary", "compact", "full_memory"
+    }:
         raise ValueError("Invalid context mode")
 
     if last_n < 1:
@@ -567,7 +571,6 @@ def build_context(
     # בחירת היסטוריית השיחה
     if mode in {"full", "full_memory"}:
         messages = state.messages
-
     else:
         messages = state.messages[-last_n:]
 
@@ -580,9 +583,13 @@ def build_context(
             for message in messages
         ],
 
-        "summary": state.summary if mode in {"summary", "compact", "full_memory"} else "",
+        "summary": state.summary if mode in {
+            "summary", "compact", "full_memory"
+        } else "",
 
-        "user_notes": notes if mode in {"notes", "compact", "full_memory"} else {},
+        "user_notes": notes if mode in {
+            "notes", "compact", "full_memory"
+        } else {},
 
         "observations": [
             observation.model_dump(mode="json")
@@ -602,6 +609,56 @@ def build_context(
 
         "remaining_steps": state.max_steps - state.step
     }
+
+
+def build_graph_context(state, notes, mode="full_memory", last_n=4):
+    """בניית ההקשר עבור מצב הגרף."""
+
+    # בדיקת תקינות הגדרות הזיכרון
+    if mode not in {
+        "full", "last_n", "notes",
+        "summary", "compact", "full_memory"
+    }:
+        raise ValueError("Invalid context mode")
+
+    if last_n < 1:
+        raise ValueError("last_n must be positive")
+
+    # בחירת היסטוריית השיחה
+    if mode in {"full", "full_memory"}:
+        messages = state["messages"]
+    else:
+        messages = state["messages"][-last_n:]
+
+    # תוצאות הכלים בהרצה הנוכחית
+    step = state["step"]
+
+    observations = (
+        state["observations"][-step:]
+        if step > 0
+        else []
+    )
+
+    return {
+        "messages": messages,
+
+        "summary": state["summary"] if mode in {
+            "summary", "compact", "full_memory"
+        } else "",
+
+        "user_notes": notes if mode in {
+            "notes", "compact", "full_memory"
+        } else {},
+
+        "observations": observations,
+
+        "pending_candidates": state["pending_candidates"],
+
+        "pending_action": state["pending_action"],
+
+        "remaining_steps": state["max_steps"] - state["step"]
+    }
+
 
 # מדידת גודל ההקשר
 def context_size(context: dict):

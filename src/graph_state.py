@@ -19,6 +19,7 @@ class GraphState(TypedDict):
     # מנויים שזוהו ופעולות הממתינות לאישור המשתמש
     pending_candidates: list[dict]
     pending_action: dict | None
+    approval: dict | None
 
     # סיכום היסטוריית השיחה
     summary: str
@@ -73,6 +74,7 @@ def create_initial_state(
         "observations": [],
         "pending_candidates": [],
         "pending_action": None,
+        "approval": None,
         "summary": "",
         "step": 0,
         "max_steps": 7,

@@ -139,6 +139,73 @@ def candidate_question(candidates):
             + "\nTo reject a candidate: skip number"
             + "\nTo finish: done")
 
+def parse_candidate_reply(candidates, message):
+    """ניתוח בחירת המשתמש מתוך רשימת המועמדים."""
+
+    response = message.strip()
+
+    # סיום סקירת המועמדים
+    if response.casefold() == "done":
+        return {
+            "type": "done"
+        }
+
+    try:
+
+        # דחיית מועמד
+        if response.casefold().startswith("skip "):
+            index = int(response.split()[1]) - 1
+
+            if not 0 <= index < len(candidates):
+                raise ValueError("Invalid candidate number")
+
+            return {
+                "type": "skip",
+                "index": index
+            }
+
+        # פירוק הבחירה לפרטי המנוי
+        parts = [part.strip() for part in response.split("|")]
+
+        if not 2 <= len(parts) <= 4:
+            raise ValueError("Candidate number and category required")
+
+        index = int(parts[0]) - 1
+
+        if not 0 <= index < len(candidates):
+            raise ValueError("Invalid candidate number")
+
+        candidate = candidates[index]
+
+        # הכנת הפרטים להוספת מנוי
+        arguments = {
+            "action": "add",
+            "name": parts[3] if len(parts) == 4 else candidate["merchant"],
+            "category": parts[1],
+            "monthly_price": parts[2] if len(parts) >= 3 else candidate["monthly_price"]
+        }
+
+        # אימות פרטי המנוי
+        args, error = check("manage_subscriptions", arguments)
+
+        if error:
+            raise ValueError("Invalid subscription details")
+
+        return {
+            "type": "select",
+            "index": index,
+            "arguments": args.model_dump(
+                mode="json",
+                exclude_none=True
+            )
+        }
+
+    except (ValueError, IndexError):
+        return {
+            "type": "invalid"
+        }
+
+
 # טיפול בבחירת מועמד או בעריכת פרטיו
 def handle_candidate_reply(state, message):
     state = apply_event(state, Event(type=E.USER_REPLIED, data={"content": message}))
@@ -435,16 +502,18 @@ def decide_from_history(messages, observations) -> Action:
 
     request = user_messages[-1].casefold()
 
-    # התייחסות לתשובה קצרה לשאלת מיקוד
+    
+    # זיהוי תשובה לשאלת הבהרה בנושא חלופות
     if len(messages) >= 2:
         previous = messages[-2]
 
-        if (
-            previous.role == "assistant"
-            and "Which subscription should I find alternatives for?"
+        if previous.role == "assistant" and (
+            previous.content == "Which subscription?"
+            or "Which subscription should I find alternatives for?"
             in previous.content
         ):
             request = "find alternatives to " + request
+
 
     # בדיקת סוגי הבקשות לפי סדר העדיפות הקיים
     action = decide_add(request, user_messages)
