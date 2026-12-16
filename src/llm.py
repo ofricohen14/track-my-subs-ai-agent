@@ -3,6 +3,7 @@ import json
 
 from google import genai
 from google.genai import types
+from src.graph_state import GraphState
 
 from src.agent import Action
 from src.state import AgentState, NoteStore, build_context
@@ -86,8 +87,7 @@ For a tool action, provide tool_name and arguments.
 For clarify or final, provide content instead.
 """
 
-def llm_decide(state: AgentState, mode="full_memory") -> Action:
-
+def llm_decide(state: AgentState | GraphState, mode="full_memory") -> Action:
     api_key = os.getenv("GEMINI_API_KEY")
     model_name = os.getenv("GEMINI_MODEL")
 
@@ -115,8 +115,14 @@ def llm_decide(state: AgentState, mode="full_memory") -> Action:
             )
         )
 
+        # זיהוי המשתמש בהתאם למבנה המצב
+        if isinstance(state, dict):
+            user_id = state["user_id"]
+        else:
+            user_id = state.user_id
+
         # שליפת הזיכרון ובניית ההקשר
-        notes = NoteStore().get(state.user_id)
+        notes = NoteStore().get(user_id)
         context = build_context(state, notes, mode=mode)
 
         context["allowed_import_files"] = [

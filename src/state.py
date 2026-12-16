@@ -3,6 +3,8 @@ from typing import Literal
 from enum import Enum
 from src import database
 import json
+from uuid import uuid4
+from threading import Lock
 
 
 # פרטי אישור המשתמש
@@ -15,6 +17,13 @@ class UserApproval(BaseModel):
     arguments: dict
     approved: bool
     used: bool = False
+
+    # מזהה ייחודי לכל אישור
+    approval_id: str = Field(
+        default_factory=lambda: str(uuid4()),
+        min_length=1
+    )
+
 
 
 # בדיקת התאמת האישור לפעולה המבוקשת
@@ -49,6 +58,14 @@ def check_approval(
     return True
 
 
+
+# שמירת מזהי אישורים שכבר נוצלו
+USED_APPROVAL_IDS = set()
+
+# מניעת מימוש מקביל של אותו אישור
+APPROVAL_LOCK = Lock()
+
+
 # מימוש אישור חד פעמי
 def consume_approval(
     approval,
@@ -57,18 +74,28 @@ def consume_approval(
     tool_name,
     arguments
 ):
-    if not check_approval(
-        approval,
-        user_id,
-        thread_id,
-        tool_name,
-        arguments
-    ):
-        return False
+    with APPROVAL_LOCK:
 
-    approval.used = True
+        # בדיקת התאמת האישור לפעולה
+        if not check_approval(
+            approval,
+            user_id,
+            thread_id,
+            tool_name,
+            arguments
+        ):
+            return False
 
-    return True
+        # בדיקה שהאישור לא נוצל בעבר
+        if approval.approval_id in USED_APPROVAL_IDS:
+            return False
+
+        # תיעוד מימוש האישור
+        USED_APPROVAL_IDS.add(approval.approval_id)
+        approval.used = True
+
+        return True
+
 
 # מבנה הודעה בהיסטוריית השיחה
 class Message(BaseModel):

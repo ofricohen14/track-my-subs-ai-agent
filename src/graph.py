@@ -6,6 +6,9 @@ from src.agent import graph_scripted_decide, parse_candidate_reply
 from src.tools import check, err, run_tool
 from langgraph.types import interrupt
 from src.state import UserApproval
+import os
+from src.llm import llm_decide
+from src.agent import Action
 
 def start_node(state: GraphState) -> dict:
     """הכנת מצב הסוכן בתחילת ההרצה."""
@@ -16,11 +19,29 @@ def start_node(state: GraphState) -> dict:
     }
 
 
+
 def decide_node(state: GraphState) -> dict:
-    """בחירת הפעולה הבאה בהתאם למצב הסוכן."""
+    """קבלת החלטה בהתאם למצב ההרצה של הסוכן."""
 
-    action = graph_scripted_decide(state)
+    # בחירת מצב ההרצה
+    mode = os.getenv("AGENT_MODE", "mock").strip().lower()
 
+    # קבלת החלטה באמצעות מודל השפה
+    if mode == "llm":
+        action = llm_decide(state)
+
+    # קבלת החלטה באמצעות המנגנון המדומה
+    elif mode == "mock":
+        action = graph_scripted_decide(state)
+
+    # טיפול במצב הרצה לא תקין
+    else:
+        action = Action(
+            type="error",
+            content="Invalid agent mode."
+        )
+
+    # שמירת ההחלטה במצב הגרף
     return {
         "action": action.model_dump(mode="json"),
         "trace": ["decide_node"]
@@ -550,13 +571,71 @@ def respond_node(state: GraphState) -> dict:
     }
 
 
-def failed_node(state: GraphState) -> dict:
-    """מעבר למצב כשל."""
+def stop_node(state: GraphState) -> dict:
+    """סיום מבוקר בעקבות חריגה מתקציב או זיהוי לולאה."""
 
+    # בדיקת סיבת העצירה
+    if state["event"] == "BUDGET_EXHAUSTED":
+        content = (
+            "Step limit reached. "
+            "Please try a simpler request."
+        )
+
+    elif state["event"] == "LOOP_DETECTED":
+        content = (
+            "Repeated tool calls detected. "
+            "The request was stopped."
+        )
+
+    else:
+        content = "The request was stopped."
+
+    # תיעוד העצירה וניקוי אישור פעיל
+    return {
+        "approval": None,
+        "pending_action": None,
+        "messages": [
+            {
+                "role": "assistant",
+                "content": content
+            }
+        ],
+        "trace": ["stop_node"]
+    }
+
+
+def failed_node(state: GraphState) -> dict:
+    """סיום מבוקר של ההרצה במקרה של כשל."""
+
+    content = "Unable to complete the request."
+
+    action = state.get("action")
+
+    # טיפול בשגיאה שהתקבלה בשלב קבלת ההחלטות או האימות
+    if action and action["type"] == "error":
+        content = action["content"]
+
+    # טיפול בכשל בהפעלת כלי
+    elif state["step"] > 0 and state["observations"]:
+        last_result = state["observations"][-1]["result"]
+
+        if last_result["status"] == "error":
+            content = last_result["error"]["message"]
+
+    # תיעוד הכשל ושמירת הודעה למשתמש
     return {
         "status": "FAILED",
+        "event": "STEP_FAILED",
+        "approval": None,
+        "messages": [
+            {
+                "role": "assistant",
+                "content": content
+            }
+        ],
         "trace": ["failed_node"]
     }
+
 
 
 
@@ -593,6 +672,7 @@ def build_graph(checkpointer=None):
     builder.add_node("approval_node", approval_node)
     builder.add_node("respond_node", respond_node)
     builder.add_node("failed_node", failed_node)
+    builder.add_node("stop_node", stop_node)
 
     # התחלת ההרצה
     builder.add_edge(START, "start_node")
@@ -618,8 +698,8 @@ def build_graph(checkpointer=None):
             "PLAN_READY": "execute_node",
             "STEP_FAILED": "failed_node",
             "NEEDS_APPROVAL": "approval_node",
-            "BUDGET_EXHAUSTED": END,
-            "LOOP_DETECTED": END
+            "BUDGET_EXHAUSTED": "stop_node",
+            "LOOP_DETECTED": "stop_node"
         }
     )
 
@@ -632,7 +712,7 @@ def build_graph(checkpointer=None):
             "STEP_RETRY": "execute_node",
             "STEP_FAILED": "failed_node",
             "NEEDS_APPROVAL": "approval_node",
-            "BUDGET_EXHAUSTED": END,
+            "BUDGET_EXHAUSTED": "stop_node",
             "PLAN_DONE": "respond_node",
             "CANDIDATES_FOUND": "candidate_node"
         }
@@ -666,5 +746,6 @@ def build_graph(checkpointer=None):
     # סיום ההרצה
     builder.add_edge("respond_node", END)
     builder.add_edge("failed_node", END)
+    builder.add_edge("stop_node", END)
 
     return builder.compile(checkpointer=checkpointer)
