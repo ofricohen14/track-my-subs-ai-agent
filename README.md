@@ -105,7 +105,7 @@
 יש להוריד את ענף אבן דרך 2 באמצעות Git:
 
 ```bash
-git clone -b milestone-2 https://github.com/ofricohen14/track-my-subs-ai-agent.git
+git clone -b main https://github.com/ofricohen14/track-my-subs-ai-agent.git
 cd track-my-subs-ai-agent
 ```
 
@@ -137,7 +137,7 @@ python -m src.success_metrics
 
 ## הרצה באמצעות Google Colab
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ofricohen14/track-my-subs-ai-agent/blob/milestone-2/Track_My_Subs_Milestone2.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ofricohen14/track-my-subs-ai-agent/blob/main/Track_My_Subs_Milestone2.ipynb)
 
 המחברת כוללת את התקנת הספריות, הרצת הבדיקות, הצגת תרשים הגרף, הדגמת ארבעת מסלולי ההרצה, עצירה וחידוש, בידוד שיחות ובדיקת מדדי ההצלחה.
 
