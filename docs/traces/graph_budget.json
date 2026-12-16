@@ -1,0 +1,699 @@
+{
+  "scenario": "graph_budget",
+  "updates": [
+    {
+      "phase": "run",
+      "updates": {
+        "start_node": {
+          "status": "CLASSIFY",
+          "trace": [
+            "start_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 1,
+          "observations": [
+            {
+              "step": 1,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Netflix"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 2,
+          "observations": [
+            {
+              "step": 2,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Spotify"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 3,
+          "observations": [
+            {
+              "step": 3,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Netflix"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 4,
+          "observations": [
+            {
+              "step": 4,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Spotify"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 5,
+          "observations": [
+            {
+              "step": 5,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Netflix"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 6,
+          "observations": [
+            {
+              "step": 6,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Spotify"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Netflix"
+            },
+            "content": null
+          },
+          "status": "EXECUTE",
+          "event": "PLAN_READY",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "execute_node": {
+          "step": 7,
+          "observations": [
+            {
+              "step": 7,
+              "tool_name": "get_subscriptions",
+              "arguments": {
+                "name": "Netflix"
+              },
+              "result": {
+                "status": "ok",
+                "data": {
+                  "subscription_count": 0,
+                  "subscriptions": []
+                }
+              }
+            }
+          ],
+          "approval": null,
+          "trace": [
+            "execute_node"
+          ],
+          "event": "STEP_OK",
+          "retry_count": 0
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "decide_node": {
+          "action": {
+            "type": "tool",
+            "tool_name": "get_subscriptions",
+            "arguments": {
+              "name": "Spotify"
+            },
+            "content": null
+          },
+          "trace": [
+            "decide_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "validate_node": {
+          "status": "STOPPED_BUDGET",
+          "event": "BUDGET_EXHAUSTED",
+          "trace": [
+            "validate_node"
+          ]
+        }
+      }
+    },
+    {
+      "phase": "run",
+      "updates": {
+        "stop_node": {
+          "approval": null,
+          "pending_action": null,
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Step limit reached. Please try a simpler request."
+            }
+          ],
+          "trace": [
+            "stop_node"
+          ]
+        }
+      }
+    }
+  ],
+  "final_state": {
+    "user_id": "DEMO",
+    "thread_id": "budget",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Show my subscriptions"
+      },
+      {
+        "role": "assistant",
+        "content": "Step limit reached. Please try a simpler request."
+      }
+    ],
+    "observations": [
+      {
+        "step": 1,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Netflix"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 2,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Spotify"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 3,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Netflix"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 4,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Spotify"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 5,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Netflix"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 6,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Spotify"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      },
+      {
+        "step": 7,
+        "tool_name": "get_subscriptions",
+        "arguments": {
+          "name": "Netflix"
+        },
+        "result": {
+          "status": "ok",
+          "data": {
+            "subscription_count": 0,
+            "subscriptions": []
+          }
+        }
+      }
+    ],
+    "pending_candidates": [],
+    "pending_action": null,
+    "approval": null,
+    "summary": "",
+    "step": 7,
+    "max_steps": 7,
+    "status": "STOPPED_BUDGET",
+    "event": "BUDGET_EXHAUSTED",
+    "trace": [
+      "start_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "execute_node",
+      "decide_node",
+      "validate_node",
+      "stop_node"
+    ],
+    "action": {
+      "type": "tool",
+      "tool_name": "get_subscriptions",
+      "arguments": {
+        "name": "Spotify"
+      },
+      "content": null
+    },
+    "retry_count": 0,
+    "max_retries": 2
+  }
+}

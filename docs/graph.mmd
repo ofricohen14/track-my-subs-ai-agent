@@ -1,0 +1,48 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	start_node(start_node)
+	decide_node(decide_node)
+	validate_node(validate_node)
+	execute_node(execute_node)
+	clarify_node(clarify_node)
+	candidate_node(candidate_node)
+	approval_node(approval_node)
+	respond_node(respond_node)
+	failed_node(failed_node)
+	stop_node(stop_node)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> start_node;
+	approval_node -. &nbsp;REJECTED&nbsp; .-> __end__;
+	approval_node -. &nbsp;CANDIDATES_FOUND&nbsp; .-> candidate_node;
+	approval_node -. &nbsp;APPROVED&nbsp; .-> execute_node;
+	candidate_node -. &nbsp;PLAN_DONE&nbsp; .-> respond_node;
+	candidate_node -. &nbsp;SLOTS_OK&nbsp; .-> validate_node;
+	clarify_node --> decide_node;
+	decide_node -. &nbsp;clarify&nbsp; .-> clarify_node;
+	decide_node -. &nbsp;error&nbsp; .-> failed_node;
+	decide_node -. &nbsp;final&nbsp; .-> respond_node;
+	decide_node -. &nbsp;tool&nbsp; .-> validate_node;
+	execute_node -. &nbsp;NEEDS_APPROVAL&nbsp; .-> approval_node;
+	execute_node -. &nbsp;CANDIDATES_FOUND&nbsp; .-> candidate_node;
+	execute_node -. &nbsp;STEP_OK&nbsp; .-> decide_node;
+	execute_node -. &nbsp;STEP_FAILED&nbsp; .-> failed_node;
+	execute_node -. &nbsp;PLAN_DONE&nbsp; .-> respond_node;
+	execute_node -. &nbsp;BUDGET_EXHAUSTED&nbsp; .-> stop_node;
+	start_node --> decide_node;
+	validate_node -. &nbsp;NEEDS_APPROVAL&nbsp; .-> approval_node;
+	validate_node -. &nbsp;PLAN_READY&nbsp; .-> execute_node;
+	validate_node -. &nbsp;STEP_FAILED&nbsp; .-> failed_node;
+	validate_node -. &nbsp;BUDGET_EXHAUSTED / LOOP_DETECTED&nbsp; .-> stop_node;
+	failed_node --> __end__;
+	respond_node --> __end__;
+	stop_node --> __end__;
+	candidate_node -. &nbsp;SLOTS_MISSING&nbsp; .-> candidate_node;
+	execute_node -. &nbsp;STEP_RETRY&nbsp; .-> execute_node;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
